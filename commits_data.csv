@@ -1,0 +1,2813 @@
+sha,author_login,author_name,commit_date,message,updated_at
+150ef4df63a1e55b4083f695f00a71366a619c6f,KRRT7,Kevin Turcios,2026-07-03 10:49:41,"Reduce site-packages scan allocation overhead (#20087)
+
+this changes `SitePackages::from_interpreter` to collect candidate
+installed-distribution paths into a `Vec` and sort it, instead of
+inserting each path into a `BTreeSet`.
+the traversal remains deterministic because the paths are still sorted
+before indexing, but the scan avoids tree insertion overhead while
+walking `site-packages`.",2026-07-03 14:14:10
+51a283b4358d2edf71f74d6f0c03aa73f5de09f8,hexbinoct,user77,2026-07-02 13:38:11,Skip the ambiguous authority check for file transport VCS URLs (#20086),2026-07-03 14:14:10
+f7a4d25ca81cbeb9d5cd94bb8ea23a909dec9edb,BitWeaverDev,BitWeaver,2026-07-01 13:42:52,"Sync index format when `uv add --index` updates an existing index URL (#19818)
+
+## Summary
+
+`uv add --index <name>=<url>` matches an existing index by name and
+overwrites its `url`, but it previously left the `format` key in place.
+An index declared as `format = ""flat""` keeps that format even after
+being repointed at a Simple-API URL, silently producing an inconsistent
+configuration.
+
+The add itself succeeds (the CLI-supplied index carries the correct
+Simple format), so the breakage only surfaces later — a subsequent `uv
+lock` reads the stale `format = ""flat""` and fails to resolve.
+
+Reproduction from #19759:
+
+```console
+$ uv init --bare --name test
+$ cat >> pyproject.toml <<EOF
+[[tool.uv.index]]
+name = ""index""
+url = ""https://example.com/flat""
+format = ""flat""
+EOF
+$ uv add iniconfig --index index=https://pypi.org/simple
+$ grep -A3 'tool.uv.index' pyproject.toml
+[[tool.uv.index]]
+name = ""index""
+url = ""https://pypi.org/simple""
+format = ""flat""   # <-- stale, breaks `uv lock`
+```
+
+## Changes
+
+In `PyProjectTomlMut::add_index`, capture whether the URL is actually
+changing. When it is, sync the `format` to match the incoming index:
+
+- write `format = ""flat""` for flat indexes, and
+- drop the `format` key entirely for Simple indexes (the default).
+
+When the URL is unchanged, the existing `format` is left untouched, so
+entries that aren't being repointed keep their configuration.
+
+## Test
+
+Two unit tests in `pyproject_mut.rs`, matching the module's existing
+test style:
+
+- `add_index_clears_format_on_url_update` — repointing a flat index at a
+Simple URL removes the stale `format` key.
+- `add_index_preserves_format_when_url_unchanged` — re-adding the same
+URL leaves `format = ""flat""` intact.
+
+Closes #19759
+
+---
+
+I used AI as a coding assistant for this contribution, in accordance
+with the project's [AI
+Policy](https://github.com/astral-sh/.github/blob/main/AI_POLICY.md).
+
+---------
+
+Co-authored-by: BitWeaverDev <hi.bitweaver@gmail.com>
+Co-authored-by: Charlie Marsh <charlie.r.marsh@gmail.com>",2026-07-03 14:14:10
+10c6dbd0290c1d239e11dee3bfda57d20d5890f7,wolfv,Wolf Vollprecht,2026-07-01 13:42:44,"Re-add `pub` APIs used in Pixi (#20074)
+
+## Summary
+
+Some APIs were made `pub(crate)` in recent releases which blocks us from
+upgrading in Pixi.
+If possible, it would be very nice if we can use them without patching.
+
+## Test Plan
+
+Tested by updating `uv` in Pixi. Shouldn't change anything for `uv`
+itself.",2026-07-03 14:14:10
+057ac28b0eacef18b009671016e697223460b28b,charliermarsh,Charlie Marsh,2026-07-01 13:37:27,"Avoid redundant pyproject parsing (#20076)
+
+## Summary
+
+`PyProjectToml::from_string` currently parses every valid
+`pyproject.toml` twice: first through a sources-only representation so
+`tool.uv.sources` validation retains its typed `SourceError`, then again
+to deserialize the complete project. The dedicated parse is necessary
+only when deserialization fails and we need to recover the typed source
+error.
+
+We now parse the complete project directly on the successful path,
+including `tool.uv.sources`. If that parse fails, we re-parse _only_ the
+sources before returning the original TOML error. This preserves the
+existing source-error and hint precedence when both the project metadata
+and sources are invalid, while every valid project now requires a single
+TOML parse.",2026-07-03 14:14:10
+c7eca22536223a4efc4146043f2ebfcfdd71a036,charliermarsh,Charlie Marsh,2026-07-01 13:34:47,"Enable SIMD-accelerated TOML parsing (#20079)
+
+## Summary
+
+`toml_parser` includes an optional `simd` feature that enables
+SIMD-accelerated scanning through Winnow, but uv currently leaves it
+disabled.",2026-07-03 14:14:10
+fa0d52aeba68cfadf377b8c58bfeb0cc447ab644,zsol,Zsolt Dollenstein,2026-07-01 09:38:46,"Check PEP 723 scrolls in CI (#20007)
+
+The existing `ty` job checks `python/uv` and one PEP 723 script with a
+bespoke invocation, leaving the repository’s other inline-metadata
+scripts unchecked.
+
+This replaces the one-off script check with an auto-discovered `uv check
+--script` pass over every `# /// script` file. Scripts with adjacent
+lockfiles run with `--locked`, while an empty explicit `ty`
+configuration lets each script environment supply its Python version
+instead of inheriting the root project’s Python 3.8 minimum.
+
+The package-scoped `uvx ty check python/uv` remains unchanged because
+project-level `uv check` would traverse the entire repository, we should
+fix this separately once we can have `uv check` only check a member of
+the workspace.",2026-07-03 14:14:10
+03608b51ce4dd917348a0f20f2cbb713458806dd,charliermarsh,Charlie Marsh,2026-07-01 02:45:28,"Update generated JSON schema (#20072)
+
+## Summary
+
+Updates the checked-in `uv.schema.json` to match the current Rust
+documentation for `ignore-error-codes`.",2026-07-03 14:14:10
+71dfed1ea6320bafb53b4f572c727f07b46112be,leeewee,Wei Li,2026-07-01 02:10:34,"Error on a registry uv.lock package without a version instead of panicking (#19855)
+
+## Summary
+
+Fixes #19854.
+
+A registry-source `[[package]]` in `uv.lock` may omit the `version`
+field. `PackageId.version` is `Option<Version>` and nothing validated it
+for registry sources during deserialization, so the value is later
+`.expect()`-ed and `uv sync --frozen` panics:
+
+    thread 'main2' panicked at crates/uv-resolver/src/lock/mod.rs:3304:
+    version for registry source
+
+(Reached via `Package::to_source_dist`; the same `.expect(""version for
+registry source"")` is also in `Lock::satisfies`.)
+
+This rejects such a package in `PackageWire::unwire` with a `LockError`
+(`MissingPackageVersion`), mirroring the existing dependency-level
+`MissingDependencyVersion`, so a malformed lockfile is a graceful parse
+error instead of a panic:
+
+    error: Failed to parse `uv.lock`
+Caused by: Package `anyio` from a registry source has a missing
+`version` field
+
+## Test Plan
+
+Added a unit regression test `missing_package_version_registry` in
+`crates/uv-resolver/src/lock/mod.rs`: `toml::from_str::<Lock>` of a
+registry package without a `version` now returns the new error (inline
+insta snapshot).
+
+Manual check: a project whose `uv.lock` has a registry package with an
+`sdist` but no `version` previously panicked on `uv sync --frozen` (exit
+101); it now reports `error: Failed to parse uv.lock: Package ... has a
+missing version field` and exits 2.",2026-07-03 14:14:10
+d736962ffb40ae2eb4332bae5c39121a9e8dd257,charliermarsh,Charlie Marsh,2026-07-01 00:51:51,"Expand ecosystem lock coverage (#20068)
+
+## Summary
+
+Adds lockfile coverage for five representative ecosystem projects:
+Poetry, pandas, JupyterLab, Semantic Kernel, and a flattened view of
+pyx's external workspace requirements. The larger pandas, JupyterLab,
+and Semantic Kernel cases follow the existing non-Linux CI guard used by
+the most expensive ecosystem tests.
+
+All five new cases run with `--no-build`, so they cannot invoke a
+package build backend locally or in CI. The fixtures narrowly omit
+`odfpy`, `pybars4`, and `atlas-provider-sqlalchemy` because their
+dependency chains require dynamic metadata from source distributions;
+the adaptations are documented next to the pinned upstream revisions.
+
+The shared ecosystem cutoff moves to June 30, 2026, and the existing
+lock snapshots are refreshed against that cutoff. The complete active
+ecosystem suite passes with all 12 cases.",2026-07-03 14:14:10
+e55e94d156b9e6f0d371e69a7650d140a42b63d0,charliermarsh,Charlie Marsh,2026-06-30 16:16:47,"Avoid blank line for empty `uv pip tree` (#20062)
+
+## Summary
+
+When `uv pip tree` ran in an environment without installed packages, we
+rendered an empty tree and still wrote it with `writeln!`, producing an
+unnecessary blank line.
+
+Skip writing the rendered tree when it is empty. The existing
+empty-environment snapshot now expects no stdout.
+
+Closes https://github.com/astral-sh/uv/issues/20000.",2026-07-03 14:14:10
+34357a6ae6c89c5f3727186bcdb28179c141acc7,charliermarsh,Charlie Marsh,2026-06-30 15:03:49,"Continue on ignored errors when fetching wheel metadata (#12255)
+
+## Summary
+
+When uv fetches wheel metadata during resolution, an HTTP error
+currently aborts immediately, even if another package version might be
+usable. This is common with repository firewalls that expose a package
+in the Simple API but block selected wheel downloads.
+
+This extends the existing per-index `ignore-error-codes` setting to
+wheel metadata fetches, including when uv must download a wheel to read
+its metadata. If a configured status code is returned, uv marks the
+affected version unavailable and lets the resolver try another version;
+unconfigured errors keep the existing fail-fast behavior. The built-in
+PyTorch 403 exception remains limited to package-index lookup, so wheel
+metadata fallback is explicitly opt-in.
+
+For example:
+
+```toml
+[[tool.uv.index]]
+name = ""private-index""
+url = ""https://private-index.example/simple""
+ignore-error-codes = [403]
+```
+
+If every compatible version returns an ignored error, the resolution
+diagnostic reports the unavailable version and returned status code.
+
+Closes https://github.com/astral-sh/uv/issues/5260.",2026-07-03 14:14:10
+f2830ec893c6b8c7cff85eff56d547914b53af9f,charliermarsh,Charlie Marsh,2026-06-30 14:51:39,"Encode hashes in file paths (#19807)
+
+## Summary
+
+Prior to this change, we treated `#` in every filesystem path as a URL
+fragment delimiter. A workspace member directory like `member#x` was
+discovered from disk, but its file URL pointed at `member` with fragment
+`x`, so locking failed.
+
+This separates filesystem path construction from requirement-string
+parsing. Literal `#` characters in paths are now percent-encoded as
+`%23`, while user-provided requirement strings continue to support
+explicit URL fragments such as `#hash=...`.",2026-07-03 14:14:10
+c1ef5a03c6ea4fb3be80f6d6080cf38739a59855,zanieb,Zanie Blue,2026-06-30 00:54:49,"Warn when the build cache is inside the source directory (#20056)
+
+Reduces the error from https://github.com/astral-sh/uv/pull/19991 to a
+warning since we cannot know if the build backend is configured to
+exclude the cache directory and the cache is often local to the project
+in GitLab.
+
+Closes #20050
+
+In the future, we could peek at the resulting artifacts instead, we
+should be able to tell with certainty if a cache directory is contained.
+I'm not sure why the uv cache is special either, we should probably have
+a diagnostic for any directory with `CACHEDIR.TAG` in it.",2026-07-03 14:14:10
+7e62e112462ad3de9be17c7ad1091820295098dc,charliermarsh,Charlie Marsh,2026-06-29 16:50:01,"Speed up candidate selection for disjoint ranges (#20026)
+
+## Summary
+
+PubGrub can produce allowed version ranges with many disjoint segments
+as resolution progresses. Candidate selection previously called
+`Range::contains` for every candidate, repeating a binary search over
+those segments even though `VersionMap` visits candidates in sorted
+order.
+
+This adds a monotonic cursor for candidate selection. The cursor holds
+the current segment and streams the remaining borrowed segments in the
+same direction as candidate selection, visiting each segment at most
+once without cloning or allocating. Empty ranges return immediately,
+while every non-empty range follows the same cursor-backed selection
+path.
+
+---------
+
+Co-authored-by: Charlie Marsh <charliemarsh@openai.com>",2026-07-03 14:14:10
+5b06dc67bb7b6b3979a1b78e055c1e9110d70211,charliermarsh,Charlie Marsh,2026-06-29 16:37:43,"Adapt uv to IDs-only PubGrub dependencies (#20048)
+
+## Summary
+
+This adapts uv to
+[astral-sh/pubgrub#67](https://github.com/astral-sh/pubgrub/pull/67),
+where dependency incompatibility kinds store only the dependent and
+dependency package IDs. The resolver and derivation-chain consumers now
+recover the version ranges from the incompatibility's ordered terms,
+including the existing empty-range representation, while the two graph
+traversals that only need package IDs use the smaller variant directly.
+
+The workspace now uses the published `astral-pubgrub` 0.5.0 and
+`astral-version-ranges` 0.2.0 releases from crates.io. Because those
+releases include the latest PubGrub changes, this also includes
+mechanical consumer updates for borrowed `Ranges::iter` bounds and the
+renamed proxy-package helper.",2026-07-03 14:14:10
+cfa5ca8122dbdf9cc3950724500a882823102435,charliermarsh,Charlie Marsh,2026-06-27 16:08:01,"Bump `quinn-proto` to 0.11.15 (#20025)
+
+## Summary
+
+Bumps `quinn-proto` from 0.11.14 to 0.11.15 to address
+[GHSA-4w2j-m93h-cj5j](https://github.com/quinn-rs/quinn/security/advisories/GHSA-4w2j-m93h-cj5j),
+a remote memory exhaustion issue in the `Assembler`.
+
+We're not actually affected by this. It's used in `reqwest` if you
+enable `http3`, which we don't. But it's in our `Cargo.lock` anyway so
+we might as well bump.",2026-07-03 14:14:10
+b758880cc3ae4bc3ea941fdbad8b0fe8b58846c8,charliermarsh,Charlie Marsh,2026-06-27 13:01:31,"Pin Prettier 3.9.0 (#20024)
+
+## Summary
+
+Our formatting workflow and contributor instructions invoked an
+unversioned `npx prettier`, so every run resolved the latest release.
+When Prettier 3.9 upgraded its Markdown parser (in the most recent
+release, two hours ago), the current `main` branch began failing its
+formatting check despite no corresponding repository change.
+
+This pins Prettier 3.9.0 in CI and in both documented contributor
+commands so formatting remains reproducible across releases.
+
+The Docker guide also began an ignored block with `<!-- prettier-ignore
+-->` but ended it with `<!-- prettier-ignore-end -->`. This replaces the
+opening marker with `prettier-ignore-start` and adds the required blank
+lines around the range markers, preserving the intentionally
+hand-maintained image list while making the range valid for the new
+parser.",2026-07-03 14:14:10
+fd58e63504c9bda0359cf7c5d2b844bfcc476775,charliermarsh,Charlie Marsh,2026-06-27 12:25:00,"Reuse resolver work across PubGrub iterations (#20020)
+
+## Summary
+
+PubGrub can revisit the same undecided package range across iterations.
+We previously repeated two pieces of resolver work in those cases:
+enqueueing identical speculative prefetches and, after backtracking in a
+specific-environment resolution, rerunning candidate selection for an
+unchanged implicit-index range.
+
+This PR records the last speculative prefetch range per package and
+skips an identical request. For specific-environment resolutions, it
+also reuses the last selected version when the package still uses the
+implicit registry and its allowed range is unchanged. URL requirements,
+explicit indexes, universal resolutions, changed ranges, and non-version
+results continue through normal candidate selection.
+
+On local warm resolver benchmarks, Airflow improved from 168.93 ms to
+155.22 ms (8.1%), and universal Jupyter improved from 58.69 ms to 54.86
+ms (6.5%).
+
+Co-authored-by: Charlie Marsh <charliemarsh@openai.com>",2026-07-03 14:14:10
+ea94fa8639474200e445d0cb619fc665290f577b,charliermarsh,Charlie Marsh,2026-06-27 04:05:18,"Avoid allocations in `ForkMap::contains` (#20023)
+
+## Summary
+
+`ForkMap::contains` currently calls `get`, which collects every matching
+value into a temporary vector only to test whether that vector is empty.
+
+This checks the underlying entries with `any` instead, avoiding the
+allocation and stopping at the first matching scope. The existing
+`ForkMap` test covers both matching and excluded scopes.
+
+This was identified while reducing resolver overhead in #19993, but
+applies independently to existing `ForkMap` users.",2026-07-03 14:14:10
+04f87c627c2131bcb6e38adcdd39047f712c458b,charliermarsh,Charlie Marsh,2026-06-27 01:14:02,"Split slow group `run_groups_requires_python` test (#20012)
+
+`run_groups_requires_python` performs a long sequence of interpreter
+selection, virtual environment replacement, reuse, downgrade, and error
+checks in one test. The repeated `uv run` invocations make it
+substantially slower than nearby tests and cause frequent slow timeouts.
+
+This splits the scenario into focused tests for automatic interpreter
+selection, environment reuse and explicit downgrade, and error
+reporting. Each test uses only Python 3.12 and 3.13, empty dependency
+groups, and `python --version`, preserving the group `requires-python`
+behavior without unrelated registry resolution or package installation.",2026-07-03 14:14:10
+fabbeec2c528395b718c82f683cfcc5e02afa331,zanieb,Zanie Blue,2026-06-27 00:45:46,"Add jitter to Docker release builds (#20021)
+
+## Summary
+
+- add a random 0–10 second delay before versioned Docker release builds
+enter the release environment gate
+- leave pull request dry-runs and `uv-dev` builds unchanged
+
+This staggers the extra-image matrix jobs and reduces the chance of race
+conditions in the release environment gate.
+
+## Test plan
+
+- `uvx prek run prettier --files .github/workflows/build-docker.yml`
+- `uvx zizmor .github/workflows/build-docker.yml`
+- `git diff --check`",2026-07-03 14:14:10
+e0de46e0d84374c7f9eddd6ba4bcad740ff5e9e4,charliermarsh,Charlie Marsh,2026-06-26 20:51:22,"Test tool lock invalidation and upgrades (#20016)
+
+## Summary
+
+This PR adds regression coverage for the standalone tool-lock paths
+introduced in #18937.
+
+It verifies that changing a constraint invalidates an otherwise reusable
+lock, `uv tool upgrade` rejects distributions whose served wheel does
+not match the hash recorded during resolution, and a lock-backed upgrade
+recreates the environment when `--python` selects a new interpreter.
+
+Each test distinguishes the intended behavior from the corresponding
+stale-lock, unverified-hash, or wrong-interpreter path. The full tool
+integration suite passes, along with test-target Clippy and the
+file-scoped repository hooks.",2026-07-03 14:14:10
+7df6bbdede6271cb960bfbffa8abeeb8092f2074,zanieb,Zanie Blue,2026-06-26 20:40:49,"Add `uv workspace list --scripts` (#20009)
+
+Adds `uv workspace list --scripts` for enumerating PEP 723 scripts in
+the workspace. It's in preview under the `workspace-list-scripts`
+feature.
+
+We scan the workspace tree while respecting ignore rule and pruning
+repositories, virtual environments, and the uv cache from recursive
+searches.
+
+We restrict discovery to `.py` and `.pyw` — we'll need to deal with
+extensionless scripts separately as I don't want to scan binaries in the
+tree.
+
+There will certainly be bugs and performance issues here, but we should
+ship and iterate.",2026-07-03 14:14:10
+f23ef259f88fed6bb68fad25a3ccea5f62faf081,charliermarsh,Charlie Marsh,2026-06-26 20:13:36,"Add a full ""lockfile"" to tool receipts (#18937)
+
+## Summary
+
+This PR adds a standalone `uv.lock` alongside each installed tool's
+existing `uv-receipt.toml`.
+
+Tool locks are gated behind the `tool-install-locks` preview feature.
+When enabled, `uv tool install` and `uv tool upgrade` always use a
+universal resolution, then project the resulting lock into the selected
+interpreter and platform for installation. Existing locked or installed
+versions are used as preferences, but we do not fall back to a specific
+solve when a universal lock cannot be produced.
+
+For now, tool locks use an unrestricted universal environment and only
+include the tool's own receipt inputs. They do not add support for
+`environments`, `required-environments`, or other global dependency
+configuration from `uv.toml`; those inputs can be added separately
+later. Lock freshness accounts for the tool manifest and resolver modes,
+and the lock is written atomically next to the receipt.
+
+Without the preview feature, tool install and upgrade retain their
+existing behavior and do not create a lock.",2026-07-03 14:14:10
+29eb5d215bf9ea4755bcbfa8c15bc72db60e8e8b,charliermarsh,Charlie Marsh,2026-06-26 19:48:02,"Preserve standalone markers in workspace metadata (#20011)
+
+## Summary
+
+#19971 simplifies locked dependency markers under parent reachability.
+`uv workspace metadata` was still exporting those contextual markers
+directly, even though metadata edge markers must stand alone. If a
+package was reachable only on Linux, an unconditional child edge could
+lose its `sys_platform == 'linux'` marker and be reported as ""always
+required"".
+
+This PR reconstructs standalone metadata edge markers by propagating
+reachability from workspace and script entry points.",2026-07-03 14:14:10
+ebf0376d51d70b541c5b827d880abe30fa3b6ceb,charliermarsh,Charlie Marsh,2026-06-26 19:34:28,"Simplify dependency markers under parent reachability (#19971)
+
+## Summary
+
+A dependency edge is evaluated only after its parent node has been
+selected. The resolver already computes the exact reachability marker
+for each package, extra, and dependency-group node, so clauses implied
+by that reachability condition are redundant on outgoing edges.
+
+This PR simplifies every outgoing dependency marker under the resolution
+environment and the PEP 508 portion of its parent node's reachability
+before constructing the lock.
+
+For example, once a package is selected only on Darwin, its
+unconditional transitive dependencies no longer repeat `sys_platform ==
+""darwin""`.
+
+Conflict predicates require different treatment because older readers
+may evaluate edges independently during conflict discovery. We therefore
+retain the parent's conflict predicates on each outgoing edge while
+still simplifying its PEP 508 conditions. Markers that contain conflict
+predicates are still simplified, just not by assuming those predicates
+are already true.",2026-07-03 14:14:10
+cb73f0b1124939744711a329901f4c0a23ccd159,EliteTK,Tomasz Kramkowski,2026-06-26 18:51:31,"Support centralised environments in `uv venv` (#19912)
+
+## Summary
+
+With the centralised project environments preview feature enabled, `uv
+venv` invoked with no path and `UV_PROJECT_ENVIRONMENT` unset will now
+use the environment cache bucket as the backing store for the
+environment. The key selection logic is the same as for centralised
+project environments.
+
+There's are some cases of note:
+
+* With the feature enabled:
+* Unless you explicitly pass `--no-clear`, existing environments will be
+clobbered without prompting
+* If you pass `--allow-existing` this will avoid clearing the
+_centralised_ environment, before re-using it, but will still clobber
+local environments when creating the link. This might sound weird, but
+the alternatives are:
+* Disable the feature if `.venv` exists, but if `.venv` doesn't exist,
+instead operate on any ""existing"" environment in the cache (this gets
+more confusing the more you think about it)
+* Don't touch `.venv` if it exists, but otherwise operate on any
+""existing"" environment in the cache
+* Complain if `.venv` exists but is not referencing the cache (somewhat
+sane sounding... except also somewhat heavy and still weird)
+* With the feature disabled:
+* Whenever we would normally clear an environment, if it's a link to the
+cache, we just delete the link (we would normally clear the target of
+the link). I consider this not to be breaking because a `.venv` that is
+a link into the cache should never have been a thing prior to the
+feature.
+  * The user is not prompted to remove links to the cache.
+
+See also #18214.
+
+## Test Plan
+
+A range of new tests covering a variety of normal and corner cases.",2026-07-03 14:14:10
+5fccfe746eb56bd1e16758d75e24804f8a77fef9,woodruffw,William Woodruff,2026-06-26 18:27:15,"Build frontend: simplify is_path_within (#20008)
+
+Signed-off-by: William Woodruff <william@yossarian.net>",2026-07-03 14:14:10
+62d8b4e0dec3db475d787c1ff2b34a6c88a5719e,zsol,Zsolt Dollenstein,2026-06-26 17:18:48,"Verify lockfile hashes before reusing a cached ty in `uv check` (#19995)
+
+The locked `uv check` tool path materializes the `ty` package selected
+from `uv.lock` into a cached environment. Hashes from the lockfile
+contribute to the cache key, but this path did not verify them when
+downloading and installing the package.
+
+This PR fixes it.",2026-07-03 14:14:10
+01a15f14865de65fc93a139adaa8b51bff7c2b06,woodruffw,William Woodruff,2026-06-26 16:13:58,"Remove build::build_with_hardlink test (#20005)
+
+Signed-off-by: William Woodruff <william@yossarian.net>",2026-07-03 14:14:10
+934b2ddb2ed8782f42c3685c35022f7dfa9b661a,zsol,Zsolt Dollenstein,2026-06-26 16:10:24,"Unify registry clients on `IndexLocations` (#19961)
+
+This is the first preparatory PR in the proxy-index stack. Later changes
+need `RegistryClient` to retain the complete index configuration, but it
+currently clones `IndexLocations` into a narrower `IndexUrls`
+representation and splits index state across two types.
+
+This PR removes `IndexUrls` and makes `IndexLocations` the single source
+of truth. `uv add` now uses `IndexLocations::defined_indexes()` directly
+when persisting command-line indexes. `RegistryClientBuilder::build` and
+`wrap_existing` now share one construction path, so both cache
+credentials, apply index middleware, and retain the same locations.
+
+This is a pure refactor, there should be no user-visible behavior
+changes.",2026-07-03 14:14:10
+6869b70ac5f69520fd7760bbddbb83ac76175a56,zsol,Zsolt Dollenstein,2026-06-26 15:43:53,"Move registry cache matching into the index (#20001)
+
+The installer planner currently inspects raw `RegistryWheelIndex`
+entries to decide whether a cached registry distribution satisfies a
+resolved requirement. This moves those checks into
+`RegistryWheelIndex::wheel` and `RegistryWheelIndex::source`, then makes
+`IndexEntry` and the raw `get` iterator private.
+
+Proxy indexes separate a package’s canonical index identity from the
+physical endpoint used to serve its artifacts. This refactor makes
+`RegistryWheelIndex` the boundary for selecting cached artifacts,
+allowing subsequent proxy-index changes to search and validate canonical
+and physical cache locations without adding proxy-specific logic to the
+installer planner.
+
+This is a pure refactor, no functionality change. Depends on #19996",2026-07-03 14:14:10
+27023abf300b3f64f9a5123211d0e58de903553c,zsol,Zsolt Dollenstein,2026-06-26 15:26:05,"Use locked dependency selection for `uv check --script` (#19989)
+
+`uv check --script` currently ignores a direct `ty` dependency from PEP
+723 metadata when choosing the checker. The script environment contains
+the locked package, but uv still selects a standalone `ty` from its
+built-in compatible range, so the checker can differ from the script’s
+dependency graph.
+
+This extends `Lock::dependency_selection` to include applicable
+lock-manifest requirements. When a script directly declares `ty`, `uv
+check` now runs the marker-selected locked package from the script
+environment, preserving its source and transitive dependencies without
+another resolution.
+
+This is a followup to #19884 and it depends on #19982.",2026-07-03 14:14:10
+5f4a76737376061afabe6146463a599590fc9580,charliermarsh,Charlie Marsh,2026-06-26 15:06:23,"Factor supported environments out of lockfile markers (#19969)
+
+## Summary
+
+#19933 omits dependency markers that are true throughout the configured
+environment, but a conditional dependency still repeats that environment
+in full. For example, an edge represented internally as `<environment>
+and python_version < '3.11'` writes the complete environment marker
+instead of only the Python-version condition.
+
+This adds general marker simplification under an assumption to the
+marker algebra. Lock serialization simplifies each dependency marker
+under the resolution environment, while deserialization conjoins that
+environment again to restore the marker's standalone meaning. This lets
+us persist the residual condition without changing behavior inside the
+supported environment.",2026-07-03 14:14:10
+5cfb3452fd6dbf022f96c576a6b709e33a1d5162,konstin,konsti,2026-06-26 15:00:13,"Avoid writing redundant lockfile markers with `tool.uv.environments` (#19933)
+
+When using `tool.uv.environments`, uv would repeat the combined marker
+of the `tool.uv.environments` universe for all dependency edges.
+
+We can remove this redundant marker, improving lockfile readability:
+
+**Before**
+
+```toml
+[[package]]
+name = ""accelerate""
+version = ""0.33.0""
+source = { registry = ""https://pypi.org/simple"" }
+dependencies = [
+    { name = ""huggingface-hub"", marker = ""(platform_machine == 'x86_64' and platform_python_implementation == 'CPython' and sys_platform == 'darwin') or (platform_machine == 'x86_64' and platform_python_implementation == 'CPython' and sys_platform == 'linux') or (platform_machine == 'AMD64' and platform_python_implementation == 'CPython' and sys_platform == 'win32')"" },
+    { name = ""numpy"", marker = ""(platform_machine == 'x86_64' and platform_python_implementation == 'CPython' and sys_platform == 'darwin') or (platform_machine == 'x86_64' and platform_python_implementation == 'CPython' and sys_platform == 'linux') or (platform_machine == 'AMD64' and platform_python_implementation == 'CPython' and sys_platform == 'win32')"" },
+    { name = ""packaging"", marker = ""(platform_machine == 'x86_64' and platform_python_implementation == 'CPython' and sys_platform == 'darwin') or (platform_machine == 'x86_64' and platform_python_implementation == 'CPython' and sys_platform == 'linux') or (platform_machine == 'AMD64' and platform_python_implementation == 'CPython' and sys_platform == 'win32')"" },
+    { name = ""psutil"", marker = ""(platform_machine == 'x86_64' and platform_python_implementation == 'CPython' and sys_platform == 'darwin') or (platform_machine == 'x86_64' and platform_python_implementation == 'CPython' and sys_platform == 'linux') or (platform_machine == 'AMD64' and platform_python_implementation == 'CPython' and sys_platform == 'win32')"" },
+    { name = ""pyyaml"", marker = ""(platform_machine == 'x86_64' and platform_python_implementation == 'CPython' and sys_platform == 'darwin') or (platform_machine == 'x86_64' and platform_python_implementation == 'CPython' and sys_platform == 'linux') or (platform_machine == 'AMD64' and platform_python_implementation == 'CPython' and sys_platform == 'win32')"" },
+    { name = ""safetensors"", marker = ""(platform_machine == 'x86_64' and platform_python_implementation == 'CPython' and sys_platform == 'darwin') or (platform_machine == 'x86_64' and platform_python_implementation == 'CPython' and sys_platform == 'linux') or (platform_machine == 'AMD64' and platform_python_implementation == 'CPython' and sys_platform == 'win32')"" },
+    { name = ""torch"", version = ""2.2.2"", source = { registry = ""https://pypi.org/simple"" }, marker = ""platform_machine == 'x86_64' and platform_python_implementation == 'CPython' and sys_platform == 'darwin'"" },
+    { name = ""torch"", version = ""2.4.0"", source = { registry = ""https://pypi.org/simple"" }, marker = ""(platform_machine == 'x86_64' and platform_python_implementation == 'CPython' and sys_platform == 'linux') or (platform_machine == 'AMD64' and platform_python_implementation == 'CPython' and sys_platform == 'win32')"" },
+]
+sdist = { url = ""https://files.pythonhosted.org/packages/d4/24/5e813a41495ec7fdbc6a0f08e38c099caccf49147b8cd84053f4c3007c35/accelerate-0.33.0.tar.gz"", hash = ""sha256:11ba481ed6ea09191775df55ce464aeeba67a024bd0261a44b77b30fb439e26a"", size = 314567, upload-time = ""2024-07-23T13:13:57.691Z"" }
+wheels = [
+    { url = ""https://files.pythonhosted.org/packages/15/33/b6b4ad5efa8b9f4275d4ed17ff8a44c97276171341ba565fdffb0e3dc5e8/accelerate-0.33.0-py3-none-any.whl"", hash = ""sha256:0a7f33d60ba09afabd028d4f0856dd19c5a734b7a596d637d9dd6e3d0eadbaf3"", size = 315131, upload-time = ""2024-07-23T13:13:55.502Z"" },
+]
+```
+
+**After**
+
+```toml
+[[package]]
+name = ""accelerate""
+version = ""0.33.0""
+source = { registry = ""https://pypi.org/simple"" }
+dependencies = [
+    { name = ""huggingface-hub"" },
+    { name = ""numpy"" },
+    { name = ""packaging"" },
+    { name = ""psutil"" },
+    { name = ""pyyaml"" },
+    { name = ""safetensors"" },
+    { name = ""torch"", version = ""2.2.2"", source = { registry = ""https://pypi.org/simple"" }, marker = ""platform_machine == 'x86_64' and platform_python_implementation == 'CPython' and sys_platform == 'darwin'"" },
+    { name = ""torch"", version = ""2.4.0"", source = { registry = ""https://pypi.org/simple"" }, marker = ""(platform_machine == 'x86_64' and platform_python_implementation == 'CPython' and sys_platform == 'linux') or (platform_machine == 'AMD64' and platform_python_implementation == 'CPython' and sys_platform == 'win32')"" },
+]
+sdist = { url = ""https://files.pythonhosted.org/packages/d4/24/5e813a41495ec7fdbc6a0f08e38c099caccf49147b8cd84053f4c3007c35/accelerate-0.33.0.tar.gz"", hash = ""sha256:11ba481ed6ea09191775df55ce464aeeba67a024bd0261a44b77b30fb439e26a"", size = 314567, upload-time = ""2024-07-23T13:13:57.691Z"" }
+wheels = [
+    { url = ""https://files.pythonhosted.org/packages/15/33/b6b4ad5efa8b9f4275d4ed17ff8a44c97276171341ba565fdffb0e3dc5e8/accelerate-0.33.0-py3-none-any.whl"", hash = ""sha256:0a7f33d60ba09afabd028d4f0856dd19c5a734b7a596d637d9dd6e3d0eadbaf3"", size = 315131, upload-time = ""2024-07-23T13:13:55.502Z"" },
+]
+```
+
+
+Resolving the transformers test case with the settings shown below, the
+lockfile shrinks from 920KB to 716KB, a 22% reduction.
+
+```toml
+[tool.uv]
+exclude-dependencies = [""decord""]
+environments = [
+  ""(platform_python_implementation == 'CPython' and platform_machine == 'x86_64' and sys_platform == 'linux')"",
+  ""(platform_python_implementation == 'CPython' and platform_machine == 'AMD64' and sys_platform == 'win32')"",
+  ""(platform_python_implementation == 'CPython' and platform_machine == 'x86_64' and sys_platform == 'darwin')"",
+]
+```
+
+This change causes the lockfile to churn significantly for all
+`tool.uv.environments` users.",2026-07-03 14:14:10
+29369738f4c554cfa045ce9af7ca5b6568c7f519,woodruffw,William Woodruff,2026-06-26 14:03:06,"Reject `uv build` if the cache dir is enclosed (#19991)
+
+Signed-off-by: William Woodruff <william@yossarian.net>",2026-07-03 14:14:10
+584d07d575c9caf53cc3d621f435d57f970d4f86,zsol,Zsolt Dollenstein,2026-06-26 13:51:20,"Centralize base dist traversal (#20002)
+
+`ResolverOutput` consumers independently traverse the graph to find base
+distributions. This PR adds a crate-private `base_dists()` iterator and
+uses it for lock construction, pylock export, `len()`, and `is_empty()`
+without changing graph semantics.
+
+Later proxy-index work uses the same `(NodeIndex, &AnnotatedDist)` view
+to canonicalize lock artifacts. This is a pure refactor with no
+user-visible changes. Depends on #20001.",2026-07-03 14:14:10
+ad3fcb29e2a44bfe727aa11aa2b145aa1df6f9f7,konstin,konsti,2026-06-26 13:34:36,"Add a synthetic benchmark for large workspace discovery (#19687)
+
+Adds a self-contained workspace-discovery benchmark with 127 members and
+large generated TOML files. This benchmark targets the internal
+workspace discovery functions and caching, not a real `uv run` case.",2026-07-03 14:14:10
+92df2c606cfd0c6c2899e18a1f897459a3809367,zsol,Zsolt Dollenstein,2026-06-26 13:26:22,"Consolidate locked dependency selection APIs (#19982)
+
+`project::toolchain` currently uses three separate `Lock` APIs to select
+a preferred dependency-group package, fall back to a production
+dependency, and determine whether the exact package is already selected
+by the enabled groups. This spreads one query across the resolver and
+command code and can discover the same locked package more than once.
+
+This replaces those methods with `Lock::dependency_selection`, which
+resolves the production and dependency-group packages for a marker
+environment once. The returned `DependencySelection` supports direct
+production and group lookups and iteration over group selections. Any
+ambiguity encountered while materializing the selection fails the
+operation.
+
+This is a followup to #19884",2026-07-03 14:14:10
+39b1823dbbe68cde6b55d7d3afc75e16a08ecb9a,charliermarsh,Charlie Marsh,2026-06-26 10:45:46,"Support scoped dependency exclusions (#19977)
+
+## Summary
+
+`exclude-dependencies` currently removes a dependency globally, which
+makes it impossible to remove one package's dependency edge without also
+removing direct requirements and requirements from other packages.
+
+This allows structured entries alongside existing package-name strings:
+
+```toml
+exclude-dependencies = [
+    ""setuptools"",
+    { package = { name = ""bar"", version = ""0.0.5"" }, dependencies = [""lightning""] },
+]
+```
+
+This mirrors the support for scoped overrides we added in
+`override-dependencies`.",2026-07-03 14:14:10
+b5af85fcb1b628c37fadcf116dcdc64430be9e86,konstin,konsti,2026-06-26 09:47:14,"Reject wheels with multiple .dist-info directories (#19986)
+
+Multiple dist-info directories are confusing and can lead to correctness
+problems, as they pretend another package is present. They are not
+allowed in wheels, and we shouldn't support them.
+
+pip blocks multi dist-info directories, meaning this shouldn't cause
+significant breakage:
+https://github.com/pypa/pip/blob/72e6c5942802410b6e1cf4ed1953162b5fbea2ba/src/pip/_internal/utils/wheel.py#L52",2026-07-03 14:14:10
+ff3d01dc9f54633153d640cd0397e846f1ccea77,charliermarsh,Charlie Marsh,2026-06-26 00:08:49,"Allow scoped overrides to add dependencies (#19974)
+
+## Summary
+
+Package-scoped overrides currently only replace dependencies that the
+selected parent already declares. A scoped requirement for a new
+dependency is otherwise silently ignored.
+
+This treats scoped `dependencies` entries as partial metadata patches:
+requirements with matching names replace existing declarations, while
+requirements with new names are appended to the selected package's
+dependencies. Global overrides remain non-additive, and dependencies
+omitted from the scoped entry remain unchanged.
+
+For example:
+
+```toml
+[tool.uv]
+override-dependencies = [
+    { package = { name = ""anyio"", version = ""3.7.0"" }, dependencies = [""idna==3.2"", ""typing-extensions==4.10.0""] },
+]
+```
+
+For `anyio==3.7.0`, this replaces the existing IDNA requirement and adds
+a new dependency on `typing-extensions`.",2026-07-03 14:14:10
+0a8ee6bb0dda890f97ecf2b23367509effe73db8,charliermarsh,Charlie Marsh,2026-06-25 23:50:21,"Support scoped dependency overrides (#19970)
+
+## Summary
+
+`override-dependencies` currently applies every override globally, which
+makes it impossible to patch a dependency requirement for one dependent
+package version without also changing direct requirements and
+requirements from other packages.
+
+This allows structured entries alongside existing requirement strings:
+
+```toml
+override-dependencies = [
+    ""idna==3.1"",
+    { package = { name = ""anyio"", version = ""3.7.0"" }, dependencies = [""idna==3.2""] },
+]
+```
+
+A structured entry replaces requirements for the listed dependencies
+only when resolving dependency metadata for the matching package. The
+version is optional, matching all versions when omitted; an
+exact-version entry takes precedence over a versionless entry, and
+scoped requirements take precedence over global overrides for the same
+dependency.
+
+Scoped overrides currently support registry version specifiers only.
+Direct URL, path, and Git sources and explicit indexes are rejected with
+targeted errors rather than being applied without matching package
+context.
+
+Pre-release and yanked-version permissions are initialized before
+resolution determines which package scopes apply, so an explicit
+pre-release or yanked-version pin in any scoped override opts that
+dependency into the corresponding candidate-selection behavior for the
+entire resolution, even if the scope is not selected.",2026-07-03 14:14:10
+66fd09cdd91cea19a4716c56764cd926de5244b0,woodruffw,William Woodruff,2026-06-25 22:55:10,"Recommend our own build backend in the build frontend (#19994)
+
+## Summary
+
+<img width=""186"" height=""176"" alt=""image""
+src=""https://github.com/user-attachments/assets/37ba708f-8a1d-44db-b7fa-c03984c31eda""
+/>
+
+I noticed this while working on #19991.
+
+I _believe_ we don't need a version range on `uv_build`, since (IIUC)
+it'll select uv's own built-in version.
+
+## Test Plan
+
+Updated the snapshots.
+
+---------
+
+Signed-off-by: William Woodruff <william@yossarian.net>",2026-07-03 14:14:10
+f6ec3474dd606a5d574d1dc9a0ca6ffe7a03cd8e,EliteTK,Tomasz Kramkowski,2026-06-25 19:43:39,"Centralised environment storage (#18214)
+
+Closes #1495. Partially addresses #7642.
+
+## Summary
+
+Adds centralized virtual environment storage behind the
+`centralized-project-envs` preview feature.
+
+When enabled, default project virtual environments (normally stored in
+`.venv`) are stored in the `environments-v2` cache bucket instead of
+locally in the project directory. A `.venv` symlink/junction is
+maintained as a compatibility pointer for editor/IDE/tool discovery and
+activation.
+
+There is no support for `uv venv` or a `.venv` path file fallback in
+this version. These are deferred for follow-up work to keep this PR
+easier to review. When `--no-cache` is enabled, uv warns and uses the
+ordinary local `.venv` behavior for that invocation.
+
+The feature is intended to improve performance when switching
+environments and when working on a project directory which is on a
+different filesystem to the cache. Keeping separate cached environments
+for each interpreter allows reuse and fast switching. Moving the
+environment into the cache guarantees environments will be on the same
+filesystem as package files which should almost guarantee hardlinks can
+be used.
+
+There are no current plans to support standalone environments not tied
+to a specific project.
+
+Note: Most of the added lines in this PR are tests.
+
+## Design
+
+### Activation Criteria
+
+When the feature is enabled, a centralized environment is used only if
+`UV_PROJECT_ENVIRONMENT` is not set and an active environment is not
+selected with `--active`. The feature has no effect when `--no-cache` is
+enabled, and uv falls back to ordinary local environment behavior.
+
+### Environment Reuse
+
+The cache key used to locate the centralized environment is derived from
+the workspace path and interpreter identity. Upgradeable uv-managed
+Python installations use a minor-version identity so their environments
+can be reused after a transparent patch upgrade. For other environments,
+the identity is the interpreter key (which contains the implementation,
+exact version, operating system, architecture, libc, and variant).
+
+The result is a partially human-readable cache key in the form:
+`<name>-<implementation><python-version>-<hash>`.
+
+The implementation portion uses abbreviations such as `cp` for CPython,
+`pp` for PyPy, and `gp` for GraalPy, and currently `pyodide` for
+Pyodide.
+
+If the project name is not available, the directory name is used; if
+neither is available, the name component is omitted (resulting in
+`<implementation><python-version>-<hash>`). The project or directory
+name component is slugified and limited to 100 characters to avoid
+hitting filesystem path-component length limits.
+
+The Python version component normally includes the major, minor, and
+patch versions, along with any pre-release identifier. For upgradeable
+uv-managed Python installations, the patch version is omitted.
+
+Examples:
+
+* `my-project-cp3.12.4-0123456798abcdef`
+* `my-project-cp3.12-0123456789abcdef` for an upgradeable managed Python
+* `cp3.14.0b2-fedcba8976543210`
+
+### Interpreter Discovery
+
+The Python interpreter must be known to calculate the cache key. It can
+be discovered based on the current Python request but this is a
+comparatively slow process and would be a big performance hit on
+consecutive `uv run` invocations.
+
+The compatibility `.venv` is (currently) inspected as a potential
+environment. This environment's interpreter is then used to calculate
+the correct cache key. This two-step lookup avoids a broken situation
+where a user-provided link points outside of the cache, or at a cache
+entry for the wrong project.
+
+### The `.venv` Link
+
+To aid in ensuring compatibility with existing third-party tools (and
+ty), an attempt is made to create a symlink or junction from `.venv` to
+the centralized environment location. This can fail in some system
+configurations. Failure is non-fatal because uv can continue using the
+centralized environment directly. This leads to user-facing warnings
+when encountered by `uv sync`, `uv add`, `uv remove`, `uv version`, `uv
+check`, and `uv workspace metadata --sync`. To avoid warning on every
+invocation, `uv run` logs publication failures with `warn!` instead.
+
+A later PR will make symlink/junction creation failure fall back to a
+plain file containing the environment path. This will preserve uv's
+interpreter discovery fast path for these cases. If/when support for
+such files lands in third-party projects, they will also be able to use
+this for environment discovery.
+
+A real local virtual environment at `.venv` is removed without
+prompting. An existing symlink or junction is replaced without following
+it. An unrelated non-empty directory is not deleted; link creation fails
+with a warning instead. On Windows, empty directories may be replaced to
+clean up copied junction remnants.
+
+During non-dry-run project operations, the link is eagerly updated
+whenever a centralized environment is created or reused. A later PR may
+limit this replacement to cases where it's actually necessary.
+
+### Interoperability / Safety
+
+In order to allow uv to function seamlessly _after_ the feature is
+deactivated on a project, changes have been made to the baseline
+behaviour of uv: if a symlink or junction is found to point into the
+cache and uv would normally clear it, the symlink/junction is deleted,
+not the target. Previously, uv would follow this symlink and re-create
+the target in place. If the link points at a compatible environment, it
+will continue to be used as normal.
+
+A non-empty `.venv` directory that does not appear to be a virtual
+environment is left untouched.
+
+### Cache Lifecycle
+
+Both `uv cache clean` and `uv cache prune` will delete all centralized
+environments unconditionally. This leaves `.venv` links dangling
+intentionally. This is recoverable and will lead to re-creation without
+warnings or errors.
+
+## Test Plan
+
+A combination of existing test coverage and a bunch of new tests.
+
+A separate test suite was used to gain more confidence in thie PR. This
+test suite was used to inform the selection of tests added in this PR.
+An attempt was made not to duplicate coverage within the added tests.
+
+### VS Code
+
+An extensive suite of automated VS Code tests was created and ran on
+MacOS and Windows (Linux coming eventually although static analysis
+showed no reason for any deviation and past experience confirms this).
+The following is a representative snapshot of the current state:
+
+* VS Code finds centralized environments correctly using the
+symlink/junction.
+* Normal `uv add` and `uv remove` workflows work with Pylance and ty.
+* Pylance can miss package changes made directly to a centralized
+environment (`uv pip`); ty handles them correctly.
+* Replacing an environment can leave both tools stale, but this already
+happens with regular `.venv` directories.
+* Overall, centralized environments work for normal use, with a small
+number of existing or fixable editor issues.
+
+### Outstanding issues/questions
+
+Should the venv be keyed further on choice of extras/groups, the project
+inside a workspace? It would increase the number of environments, but
+also allow environment reuse without package selection changes in more
+cases.
+
+When upgrading from a local environment, we make no attempt to preserve
+the chosen python interpreter. Mainly because we don't have an easy
+route to find its provenance so we can re-use it after deletion. We
+could use the version of the interpreter as a lookup hint, though.
+Should we?",2026-07-03 14:14:10
+5ba89360546a03757a821e1e0bf776e1903d7d8c,zanieb,Zanie Blue,2026-06-25 19:18:54,"Upgrade astral-tokio-tar to 0.6.3 (#19992)
+
+See https://github.com/astral-sh/tokio-tar/releases/tag/v0.6.3",2026-07-03 14:14:10
+f36dbd8c5c900d9aa66d3550868b4e768e57aa72,Sanjays2402,Sanjay Santhanam,2026-06-25 14:53:02,"Explain why files are skipped in registry index parsing (#19983)
+
+## Summary
+
+When parsing a registry's simple index, entries that aren't valid wheel
+or source-distribution filenames are skipped silently except for an
+opaque `Skipping file for <pkg>: <name>` debug line that gives no
+reason. This makes it hard to diagnose registries that serve
+non-distribution entries (for example devpi index-management links like
+`+searchhelp`, bare version-directory links, or files with unrecognized
+extensions).
+
+This adds `DistFilename::try_from_filename_with_reason`, which returns a
+typed `DistFilenameError` explaining why a filename was rejected (no
+recognized extension, invalid wheel, or invalid source dist). The
+existing `try_from_filename` is kept as a thin `.ok()` wrapper, and the
+two skip sites in `registry_client.rs` now log the reason alongside the
+filename.
+
+## Test Plan
+
+Added unit tests in `crates/uv-distribution-filename/src/lib.rs`
+covering:
+- a bare version string (`0.1.0`) → `NoRecognizedExtension`,
+- an empty filename → `NoRecognizedExtension`,
+- a `.whl` with an otherwise-invalid name → `InvalidWheel`,
+- a valid wheel still parses via `try_from_filename`.
+
+Run with `cargo test -p uv-distribution-filename`.
+
+## AI assistance notice
+
+Disclosing in the interest of transparency: this change was prepared
+with the help of an AI coding assistant and reviewed before submission.
+If that conflicts with the project's contribution policy, please feel
+free to close it.",2026-07-03 14:14:10
+14eccf10e8c40ad717d07f81835c4e06ec7412d6,zsol,Zsolt Dollenstein,2026-06-24 15:06:53,"Use locked ty versions in uv check (#19884)
+
+`uv check` currently resolves its standalone `ty` executable from uv’s
+built-in compatible range, even when the project’s locked development
+dependencies select a different version or source.
+
+When `uv.lock` contains an applicable `ty` package, `uv check` now runs
+that exact locked package. It first looks in the project’s `dev` group,
+then falls back to a direct runtime dependency. With `--no-sync` (or
+when `ty` is excluded by the selected dependency groups), uv
+materializes only the locked `ty` subgraph into a cached environment
+without modifying the project environment.
+
+The precedence order for ty version selection is now:
+
+- the `TY` executable override
+- an explicit `--ty-version`
+- the applicable `ty` package from `uv.lock` (if any)
+- uv’s default constrained range when the lock contains no applicable
+`ty` development dependency
+
+This work was split into several focused pull requests, which are now
+dependencies of this PR:
+
+-
+[[#19907](https://github.com/astral-sh/uv/pull/19907)](https://github.com/astral-sh/uv/pull/19907)
+adds the locked-subgraph materialization and cached-installation
+primitives this PR uses. This PR is stacked on it.
+-
+[[#19909](https://github.com/astral-sh/uv/pull/19909)](https://github.com/astral-sh/uv/pull/19909)
+makes `uv check --no-sync` perform the normal lock operation while
+skipping environment synchronization.
+-
+[[#19892](https://github.com/astral-sh/uv/pull/19892)](https://github.com/astral-sh/uv/pull/19892)
+adds the hidden `uv check --show-version` flag used to verify version
+selection.
+-
+[[#19913](https://github.com/astral-sh/uv/pull/19913)](https://github.com/astral-sh/uv/pull/19913)
+moves related `uv check` tests from live PyPI dependencies to
+deterministic Packse fixtures.",2026-07-03 14:14:10
+ff3fbdeb1a32ab9e800550c76f49b16038db2b8d,zanieb,Zanie Blue,2026-06-23 20:05:40,"Make project environments relocatable under preview (#19965)
+
+[astral-sh/uv#17770](https://github.com/astral-sh/uv/pull/17770) was
+scoped to `uv venv`. Let's apply this default in projects where it's
+most valuable.",2026-07-03 14:14:10
+4513bd8440dfd54ed7d7cd6c6b9aeb8871a7825c,charliermarsh,Charlie Marsh,2026-06-23 19:10:49,"Clean up partial tool entrypoint installs (#19966)
+
+## Summary
+
+Prior to this change, `uv tool install` removed a newly created tool
+environment when entrypoint finalization failed, but left executables
+that had already been installed from additional packages. A missing root
+distribution also surfaced as an internal context error without cleaning
+up the environment or those entrypoints.
+
+This tracks installed entrypoint paths independently of the final tool
+receipt and removes them on the affected fatal paths before deleting the
+environment. Missing root distributions now use the existing
+no-executables diagnostic and the same cleanup behavior.
+
+The regression coverage uses `exclude-dependencies` to trigger the
+missing-root path after installing executables from an additional
+package, then verifies that both the environment and executables are
+removed. This fix was split from #18937 because it is independent of
+tool locks.",2026-07-03 14:14:10
+4dfdb673dc8655078385e0ad51982600fa3cfbca,charliermarsh,Charlie Marsh,2026-06-23 13:48:35,"Use a compact index for lazy version maps (#19959)
+
+## Summary
+
+Prior to this change, the lazy resolver copied every version from cached
+simple-index metadata into a `BTreeMap` and eagerly deserialized all
+per-version core metadata. This duplicated version-key storage and
+materialized metadata for versions the resolver might never inspect.
+
+This stores lazy entries in a compact immutable vector that preserves
+archive order. Exact lookups use binary search, ranges use partition
+points, sorted flat-index entries merge in one pass, and registry
+metadata is deserialized only when requested. `SimpleDetailMetadata`
+already constructs versions in sorted, unique order, and debug builds
+assert that invariant at the conversion boundary.
+
+## Benchmark
+
+On the feature-disabled warm Jupyter resolver benchmark, the median
+improved from 15.702 ms to 14.953 ms (4.769% faster). All three paired
+treatment rounds were faster, with a paired bootstrap 95% interval of
+3.822% to 5.976% faster. The universal benchmark improved by 1.476%, and
+canonical resolver output was identical throughout.
+
+---------
+
+Co-authored-by: Charlie Marsh <charliemarsh@openai.com>",2026-07-03 14:14:10
+90fbc3a39219cccb2419c208e9040d4a17425ded,zsol,Zsolt Dollenstein,2026-06-23 12:57:42,"Use Packse in `uv check` tests (#19913)
+
+Replace live-PyPI dependencies in `uv check` project lock and sync tests
+with existing Packse fixtures. The tests now pass the local index
+explicitly and use deterministic package metadata instead of `anyio`,
+`iniconfig`, and unnecessary CLI `--exclude-newer` cutoffs.
+
+This also moves declared-dependency and isolated-project coverage into
+the `test-r2` shard. The `TY` executable precedence test remains
+`test-pypi` gated because it requires installing a real `ty` executable;
+existing `TY` precedence and ty download tests are otherwise unchanged.",2026-07-03 14:14:10
+6ab6d2fec848c3c076a9771fa19ab2a31c4adf7a,zsol,Zsolt Dollenstein,2026-06-23 12:52:05,"Lock scrolls used in credentialed workflows (#19950)
+
+The registry integration and Python release synchronization workflows
+execute PEP 723 scripts in credential-bearing jobs. Their direct
+requirements were constrained, but uv still resolved direct and
+transitive packages at runtime, allowing newly published code from
+dependencies to run with cloud or registry credentials, access the
+repository token, or persist state into the later repository-writing
+step.
+
+The workflows now sync those environments with `uv sync --locked` before
+credentials are introduced, then execute the scripts with `uv run
+--locked --no-build`. Keeping the locks adjacent preserves the scripts'
+standalone PEP 723 usage while limiting each environment to its existing
+dependencies.
+
+Both registry authentication modes and the scheduled and manually
+dispatched Python release update flow remain unchanged.
+
+Co-authored-by: Zsolt Dollenstein <zsol@openai.com>",2026-07-03 14:14:10
+cd7f87f1db8c747b3d8976149228ba4b0e3fb47d,zsol,Zsolt Dollenstein,2026-06-23 09:39:39,"Add locked subgraph materialization primitives (#19907)
+
+`uv check` and `uv format` need to install the exact `ty` or `ruff`
+package already selected in `uv.lock`, including its source and
+transitive dependencies, without invoking the resolver again or
+modifying the project environment. The immediate follow-up is #19884.
+
+This adds `Lock::to_resolution`, which materializes a `Resolution` from
+explicit locked `Package` identities. It preserves marker-selected
+universal forks, requested extras and dependency groups, install
+filtering, and shared dependencies across multiple roots, while
+excluding unrelated lock-manifest requirements.
+
+`CachedEnvironment::from_resolution` ensures an environment for an
+existing `Resolution` and installs it without resolving again.
+`from_spec` now delegates to this path after resolution. Callers must
+supply the interpreter from which the resolution’s markers and tags were
+derived.
+
+Concrete roots establish a new conflict context: conflict items inside
+the resulting subgraph are evaluated from the selected roots, extras,
+and groups. Materialization fails instead when a reachable dependency
+still depends on a conflict item outside that subgraph.
+
+This change is a pure refactor, there should be no behavior change.",2026-07-03 14:14:10
+f76f11c8a7c6532f89975ff5c321cf413c598287,Gankra,Aria Desires,2026-06-22 21:57:59,"Reapply ""Fix transparent Python upgrades in project environments"" (#19928)
+
+This reverts commit a05827265413fc168105aa14ef5d65243eadaaee (#19925),
+re-enabling the behaviour that broke pre-commit-uv, as pre-commit-uv has
+now fixed itself: https://github.com/tox-dev/pre-commit-uv/issues/152",2026-07-03 14:14:10
+7866b3dff1ade29a7f10257de1640c7d015ca4c5,woodruffw,William Woodruff,2026-06-22 21:57:13,"Downgrade to Rust 1.95 (#19953)
+
+## Summary
+
+1.96 currently has a bug (in `cargo`) that causes transient/in-protocol
+errors to surface as fatal errors rather than being retried. This is
+especially painful in the context of GitHub Actions, which seems to be
+uniquely/abnormally unreliable in terms of HTTP/2 connections.
+
+We can re-bump once 1.96.1 or 1.97 is released.
+
+Context: https://github.com/rust-lang/cargo/pull/16903 
+
+Context: [#t-infra > CI failing because of
+curl?](https://rust-lang.zulipchat.com/#narrow/channel/242791-t-infra/topic/CI.20failing.20because.20of.20curl.3F/with/605849316)
+
+## Test Plan
+
+NFC, internal/toolchain only.
+
+Signed-off-by: William Woodruff <william@yossarian.net>",2026-07-03 14:14:10
+9afffa9cea4766eed6e028f584a3162d89209294,woodruffw,William Woodruff,2026-06-22 17:07:53,"Remove `insecure` API from uv-fastid (#19951)
+
+Signed-off-by: William Woodruff <william@yossarian.net>",2026-07-03 14:14:10
+7bbc01af54e8fd1d3c61d05b65f233574f7466da,decajoin,Yiqi Yang,2026-06-22 16:02:48,"Fix relocatable `activate.fish` and broaden Fish version support (#19856)
+
+This change uses `()` in favour of `$()` for command substitution as it
+is the primary fish native syntax and `$()` was only added as a
+compatibility/string interpolation addition in Fish 3.4. Versions prior
+to 3.4 still seem available on some still supported distros.
+
+Additionally, sourcing a relocatable environment would change the
+working directory. This is because Fish's command substitution doesn't
+use sub-shells. So the command was updated to invoke `realpath` to match
+our bash/zsh/ksh polyglot.",2026-07-03 14:14:10
+d5fe8316a548636af9087460d6f80c2b00b7e7e5,konstin,konsti,2026-06-22 14:24:52,Avoid archive id collisions (#19949),2026-07-03 14:14:10
+6e928c0f3bff202a0e18a4c895b5037353e4489b,charliermarsh,Charlie Marsh,2026-06-22 00:15:33,"Allow disabling `exclude-newer` (#19934)
+
+## Summary
+
+Prior to this change, `--exclude-newer` and `UV_EXCLUDE_NEWER` accepted
+only a date or duration. This meant a cutoff configured in
+`pyproject.toml` or `uv.toml` could be replaced with another cutoff, but
+could not be disabled from a higher-priority CLI or environment setting.
+
+This treats the global setting as an explicit enabled-or-disabled
+override until configuration precedence has been resolved.
+`--exclude-newer false`, `UV_EXCLUDE_NEWER=false`, and `exclude-newer =
+false` now remove the global cutoff while preserving package- and
+index-specific overrides. Tool receipts retain the disabled state, and
+the configuration schema and documentation reflect the new value.
+
+The regression coverage verifies CLI, environment, and TOML overrides
+and ensures the resulting lockfile omits the global `exclude-newer`
+option.
+
+Closes https://github.com/astral-sh/uv/issues/19929.",2026-07-03 14:14:10
+3cdf50e0924f1ace7a92ddbac98b12a958b87688,Gankra,Aria Desires,2026-06-19 17:42:39,Bump version to 0.11.23 (#19927),2026-07-03 14:14:10
+3723315ee615b1ae7fa9b136ca0df608c32d6092,EliteTK,Tomasz Kramkowski,2026-06-19 17:21:46,"Treat workspace members with an intermediate `pyproject.toml` as standalone (#19926)
+
+## Summary
+
+Based on #19924.
+
+Handle the case where a `pyproject.toml` sits between a member and its
+workspace root.
+
+This unintentionally supported case regressed when adding workspace
+caching, which memorises which projects are members of a workspace
+without requiring re-discovery, ignoring a `pyproject.toml` in the
+middle. Before caching, workspace discovery for this project starting
+from the project itself would terminate at the intermediate
+`pyroject.toml` and treat it as standalone project, which this hack
+restores.
+
+Fixes #19916
+
+## Test Plan
+
+Added a regression test, unlike for Konsti's version of the PR, we have
+existing coverage for the case where we mess this up so we don't need a
+second test to cover it.
+
+Co-authored-by: konstin <konstin@mailbox.org>",2026-07-03 14:14:10
+a05827265413fc168105aa14ef5d65243eadaaee,Gankra,Aria Desires,2026-06-19 16:51:37,"Revert ""Fix transparent Python upgrades in project environments"" (#19925)
+
+This reverts commit 18898c982192d163897b70fbd7c153808bdd6e9b (#19890).
+
+Fixes #19920
+
+While we think this is probably something pre-commit-uv should fix, it's
+friday afternoon and this seems like the lowest friction solution to the
+breakage.",2026-07-03 14:14:10
+16a9cec5da76b7c7d4f90972ad5f230331eb6b1d,zsol,Zsolt Dollenstein,2026-06-19 15:00:38,"Pin rooster into a dev-dependency (#19923)
+
+The release-preparation workflow exposes a contents- and
+pull-request-write `GITHUB_TOKEN` while running `rooster`.
+`rooster@0.1.1` was pinned, but `uvx` still resolved its transitive
+dependencies at runtime, so code outside the repository lock could
+execute with that token.
+
+Add a dedicated Python 3.12+ `release` dependency group containing
+`rooster==0.1.1`, commit its full dependency graph to `uv.lock`, and
+invoke it with `uv run --locked --python 3.12 --only-group release`.",2026-07-03 14:14:10
+94988e5e085d6abdc2c9ef31830f01c037919555,Gankra,Aria Desires,2026-06-18 22:06:46,Bump version to 0.11.22 (#19917),2026-07-03 14:14:10
+f98013ef81927e5e5b3a73939366c03a75d9509a,Gankra,Aria Desires,2026-06-18 19:53:24,"Add workspace-exclusive dependency groups to `workspace metadata` (#19862)
+
+In a similar way that #19860 needs to add a top-level script node to
+represent dependencies of the script, it's been an outstanding issue
+that we lack a top-level workspace node to represent dependency-groups
+that are exclusive to the workspace.",2026-07-03 14:14:10
+7f3ab0449a7b375e73ea163fee73ebd615b990c9,Gankra,Aria Desires,2026-06-18 19:35:52,"Add `--script` to `uv check` and `uv metadata` (#19860)
+
+Like other `--script` commands this tells uv to ignore the current
+workspace and only handle the PEP 723 script at the given path, with its
+own lock and venv.",2026-07-03 14:14:10
+3d7e2f945091edeea8edf6cea5c480b5aabe4720,zsol,Zsolt Dollenstein,2026-06-18 17:44:39,"Update the lockfile during `uv check --no-sync` (#19909)
+
+## Summary
+
+`uv check --no-sync` currently skips the project lock operation along
+with environment synchronization. This means it does not create a
+missing `uv.lock` or update a stale one.
+
+This changes `--no-sync` to control environment synchronization only.
+`uv check` now performs the normal project lock operation, uses the
+resulting lock for workspace metadata, and then skips synchronizing
+project dependencies into the environment. When an existing environment
+is incompatible with the project or an explicit Python request, locking
+discovers a separate compatible interpreter without replacing or
+synchronizing that environment.
+
+Explicit lock controls continue to apply when combined with `--no-sync`:
+
+- `--locked` validates the lockfile without writing it
+- `--frozen` uses the existing lockfile without freshness validation or
+writes
+- `--isolated` performs dry-run locking and leaves project state
+unchanged
+
+As a consequence, malformed lockfiles now produce an error instead of
+being ignored.",2026-07-03 14:14:10
+4f7fd1ca4affdf4124a9ed7f91fe519d4c83275b,zanieb,Zanie Blue,2026-06-18 17:19:57,"Preserve attribution in inverted dependency trees (#19910)
+
+Replacement for #19899, which GitHub closed automatically when its
+stacked base was merged.",2026-07-03 14:14:10
+14855e023d03e8b8e2899e3498649dceb0f3405a,zsol,Zsolt Dollenstein,2026-06-18 16:47:27,"use let chains in various crates (#19908)
+
+Now that uv’s MSRV is Rust 1.94, use Rust 2024 let chains where they
+make nested guards clearer in the parser, configuration, and data-model
+crates.
+
+This flattens related pattern matches and predicates while preserving
+evaluation order, short-circuiting, borrow scopes, and mutation
+behavior. Guards involving effects, staged work, or non-obvious
+lifetimes remain nested.",2026-07-03 14:14:10
+ac8a4615dac3ed1f00fabd22d9ad9f3ff325f567,charliermarsh,Charlie Marsh,2026-06-18 13:31:09,"Respect dependency selection for synthetic tree roots (#19905)
+
+## Summary
+
+Prior to this change, requirements attached directly to a synthetic `uv
+tree` root were handled differently from dependencies on workspace
+packages. We traversed every manifest-level dependency group regardless
+of the requested group selection, and discarded extras requested by
+those requirements when creating root edges.
+
+This filters projectless workspace dependency groups through the
+selected groups, matching package-backed dependency groups. It also
+carries requirement extras on synthetic-root edges and queues those
+optional dependency contexts, so a requirement such as `child[feature]`
+is rendered with its requested extra and includes feature-only
+descendants. The same behavior applies to PEP 723 script requirements,
+which use the same synthetic-root path.
+
+The regression coverage verifies that `--only-group dev` excludes an
+unselected group while expanding a selected extra, and separately covers
+extras requested by a script requirement. Existing projectless-workspace
+snapshots now request non-default groups explicitly.",2026-07-03 14:14:10
+3c8f1469d74e5bba2b5020f6f096481f2851ddee,konstin,konsti,2026-06-18 08:51:56,"Replace dashmap with papaya (#19532)
+
+`DashMap` has a lot of deadlock conditions. Our cases aren't about
+performance, but about concurrent access, and deadlocks are a bad
+experience for users (aka CI getting stuck for 6h until the hard job
+limit kills it).",2026-07-03 14:14:10
+18898c982192d163897b70fbd7c153808bdd6e9b,EliteTK,Tomasz Kramkowski,2026-06-17 19:39:55,"Fix transparent Python upgrades in project environments (#19890)
+
+## Summary
+
+Store the `<maj>.<min>` Python version in project environments when an
+upgradeable Python request is used so that the environment can actually
+be re-used when the referenced python interpreter is upgraded.
+
+Previously we'd always write the full version which meant that we
+considered the environment to always be out of date even if the symlink
+had been upgraded.
+
+## Test Plan
+
+Added a new test specifically for this, and adjusted an existing test to
+ensure that non-upgradeable environments didn't regress.
+
+Verified that dropping the fix would trigger every one of the new
+regression test's checks.",2026-07-03 14:14:10
+28a98e187a699dc5b7be102bef3950cf1f9c5322,EliteTK,Tomasz Kramkowski,2026-06-17 17:54:02,"Clean up ImplementationName (#19891)
+
+## Summary
+
+This is a refactor of `uv_python::implementation::ImplementationName`.
+It gets rid of the From impls in favour of just having functions which
+returns the long and short names for an implementation. I think this is
+just strictly cleaner at the call sites, and is less code. It gets rid
+of the `long_names` and `short_names` functions in favour of using the
+existing `iter_all`. It uses these changes to centralise a bunch of the
+information so the short and long names aren't duplicated in various
+locations anymore.
+
+The PR becomes most useful for the centralised environments PR but the
+refactor seemed helpful stand-alone and is completely isolated from that
+PR.
+
+## Test Plan
+
+Relies on existing coverage.",2026-07-03 14:14:10
+576f28e0568e17b59882fac62d0ccafa80ff10f0,zsol,Zsolt Dollenstein,2026-06-17 16:21:57,"Modernize predicate checks with `is_some_and` and `is_none_or` (#19889)
+
+Now that uv’s MSRV is Rust 1.94, use clearer `Option` and `Result`
+predicate helpers where it makes sense.
+
+This replaces `map(...).unwrap_or(...)` probes with APIs such as
+`is_some_and`, `is_none_or`, and `is_ok_and`, preserving existing
+ownership and `None`/`Err` behavior.",2026-07-03 14:14:10
+5fbf9c83da2a1dd85620d3e22ee67a930404ea00,woodruffw,William Woodruff,2026-06-17 14:54:06,"Support SARIF as a `uv audit` output (#19872)
+
+Signed-off-by: William Woodruff <william@yossarian.net>",2026-07-03 14:14:10
+0370ed4913ef21ee1b269f49142e6350b9dbd5f2,zsol,Zsolt Dollenstein,2026-06-17 14:28:51,"Add hidden --show-version to uv check (#19892)
+
+## Summary
+
+Adds hidden `uv check --show-version` support, matching the existing `uv
+format --show-version` convention. The flag now reports `Using ty
+<version>` for both `TY` executable overrides and resolved/downloaded ty
+binaries, without relying on debug logging or the separate lock-pinning
+work.
+
+This threads the hidden flag through CLI/settings/check execution and
+updates focused integration coverage for both version-selection paths.",2026-07-03 14:14:10
+b08e2151b2d1d603a81a42e9f7c526eb74229135,EliteTK,Tomasz Kramkowski,2026-06-17 11:39:53,"Take project environment lock when using `uv venv` in a project (#19837)
+
+## Summary
+
+We added a global workspace lock for project-oriented uv commands
+creating/re-creating venvs but the same was not done for `uv venv` when
+it operates on a project environment.
+
+This PR remedies this.
+
+## Test Plan
+
+There's a new test, not sure how good of an idea it is to set RUST_LOG
+there....",2026-07-03 14:14:10
+c0b8732850d5e285b89889a73aace4016a8ae618,charliermarsh,Charlie Marsh,2026-06-16 15:48:58,"Allow uv in PEP 517 build hooks (#19879)
+
+## Summary
+
+Prior to this change, PEP 517 build hooks that invoked uv failed while
+building a wheel from a source distribution. `uv build` extracts the
+generated source distribution into uv's cache, so the nested uv
+invocation treated the extracted project as an unsupported project
+inside the configured cache and exited before the hook could complete.
+
+This records the exact PEP 517 source tree in a hidden internal
+environment variable and exempts nested uv invocations only when their
+project directory is within that uv-managed tree. Other projects inside
+the cache remain rejected, including paths that require canonicalization
+to detect.
+
+The regression coverage uses a Hatchling custom build hook that invokes
+`uv export`, matching the reported failure while building both the
+source distribution and wheel.
+
+Closes https://github.com/astral-sh/uv/issues/19878.
+
+---------
+
+Co-authored-by: Zanie Blue <contact@zanie.dev>",2026-07-03 14:14:10
+7c9685ce54442b6856f00e3915e7f617bab96281,charliermarsh,Charlie Marsh,2026-06-15 22:23:26,"Validate pylock.toml lock versions (#19869)
+
+## Summary
+
+Prior to this change, uv parsed the `lock-version` field in
+`pylock.toml` files but never checked whether that version was
+supported. As a result, a lock file declaring an incompatible major
+version such as `2.0` was installed normally.
+
+This validates the lock version immediately after deserialization, both
+when installing from a lock file and when reusing an existing output
+file during an upgrade. Major version 1 remains forward-compatible with
+later minor versions, while unsupported major versions now produce a
+direct error as required by PEP 751.
+
+The regression coverage verifies that version 2.0 is rejected and that a
+future version 1.1 remains accepted.",2026-07-03 14:14:10
+456db37538a425fe90bc87f65cdac92f93498672,charliermarsh,Charlie Marsh,2026-06-15 22:23:19,"Reject colliding normalized extra names (#19871)
+
+## Summary
+
+PEP 685 requires tools to reject extra names that collide after
+normalization. Both the workspace parser and uv-build previously parsed
+`project.optional-dependencies` directly into maps keyed by `ExtraName`,
+so entries such as `foo-bar` and `foo_bar` silently overwrote one
+another.
+
+Detect duplicate normalized extra names during deserialization in both
+paths and report a TOML parse error instead. The regression coverage
+exercises both workspace and build-backend parsing.",2026-07-03 14:14:10
+d261212ca6fd1e59937e4892d34e2a56a70ef3b3,charliermarsh,Charlie Marsh,2026-06-15 22:08:04,"Validate dependency group includes (#19866)
+
+## Summary
+
+Prior to this change, a dependency-group object containing
+`include-group` alongside additional keys was accepted as a group
+include. We silently discarded the additional fields even though the
+current specification defines an include object as containing exactly
+one key.
+
+This recognizes `include-group` only when it is the object's sole key.
+Mixed tables are preserved as dependency object specifiers, allowing
+future syntax to deserialize without being misinterpreted, while the
+existing semantic validation rejects them when their group is processed.
+
+The focused coverage verifies both that mixed tables retain all of their
+fields during deserialization and that `uv lock` rejects the currently
+unsupported object when resolving its group.",2026-07-03 14:14:10
+3b1e14ea9a61920591a7595b2ef3b6bcaa2c9b3c,charliermarsh,Charlie Marsh,2026-06-15 22:03:14,"Validate pylock.toml package Python requirements (#19868)
+
+## Summary
+
+Prior to this change, uv parsed `packages.requires-python` from
+`pylock.toml` files but did not enforce it. A package selected for
+installation could therefore require a different Python version than the
+target environment.
+
+This checks each selected package's Python requirement immediately after
+evaluating its marker. Packages excluded by their marker remain skipped,
+while a selected package with an incompatible requirement now produces a
+direct error before its source is processed.
+
+The regression coverage verifies both the skipped-marker case and the
+incompatible selected-package case.",2026-07-03 14:14:10
+8dfd76c94662d534efd42a9fb20d1ce62d68301a,charliermarsh,Charlie Marsh,2026-06-15 22:02:53,"Handle non-file editable URLs in pip list (#19867)
+
+## Summary
+
+Prior to this change, `uv pip list` assumed that every installed
+editable direct URL could be converted to a local file path. An editable
+`direct_url.json` containing a non-file URL caused both the columns and
+JSON output formats to panic.
+
+This handles the URL-to-path conversion fallibly and omits the editable
+project location when the URL does not identify a local path, matching
+`uv pip show`.
+
+The regression test constructs the installed metadata directly and
+verifies both output formats.",2026-07-03 14:14:10
+9945c921712bcc8ad46d137e3112338265bcaa54,EliteTK,Tomasz Kramkowski,2026-06-15 15:19:19,"Clean up some junction related code (#19829)
+
+## Summary
+
+While centralising the whole environment, I noticed that this code was
+unnecessarily complicated so I deleted it.
+
+Using `remove_dir` instead of `junction::delete` also fixes a bug of
+sorts if we were to actually encounter a regular directory symlink on
+windows.
+
+`junction::get_target` has this weird quirk where it will produce
+non-verbatim long paths. This means that prefix comparisons will work
+assuming the prefix isn't a verbatim path (so actually this is a bug
+disguised as a feature).
+
+To avoid the opposite issue in this case, it's necessary to verbatim
+both paths.
+
+## Test Plan
+
+Existing coverage, some augmentations, and a targeted test for a
+verbatim_path idiom.",2026-07-03 14:14:10
+1ed52dc791fc44edd436fe28512f00f713286fd1,zanieb,Zanie Blue,2026-06-15 14:07:41,Fix Clippy warnings in nightly check (#19861),2026-07-03 14:14:10
+ea707737bb6a38616e0a2a175a154e6c1362de13,EliteTK,Tomasz Kramkowski,2026-06-14 11:06:53,"Allow configuring preview features in `uv.toml` and `pyproject.toml` (#18437)
+
+## Summary
+
+This is a continuation of the excellent work by @j-helland in #16452 and
+#17202 and closes #15767.
+
+This PR adds `preview-features` to `uv.toml` and `pyproject.toml`.
+
+This field can be set to a boolean or to a list of features.
+
+It is intended to supersede the `preview` setting itself, and conflicts
+with it.
+
+There's a little bit of complexity required to ensure that setting
+either `preview` or `preview-features` is combined at the right point,
+but it's also necessary to leave them split to accurately warn when a
+`uv.toml` masks a `pyproject.toml` in the same directory.
+
+Additionally there's complexity involved in making things work with
+`deny_unknown_fields` and `flatten` (they're incompatible so require
+manual flattening) and also this improves error messages somewhat.
+
+Also (supersedes) closes #16452 and (supersedes) closes #17202.
+
+## Test Plan
+
+Tests taken from the original PR with some alterations and a bunch of
+additional tests.
+
+---------
+
+Co-authored-by: j-helland <jonathan.w.helland@gmail.com>
+Co-authored-by: Zanie Blue <contact@zanie.dev>",2026-07-03 14:14:10
+6736974a73680bc8608b77088f2f7db95f0b0fdd,woodruffw,William Woodruff,2026-06-13 20:19:55,"Enforce wheels-before-sdists when publishing (#19831)
+
+## Summary
+
+This addresses a small papercut: high-activity projects that publish to
+PyPI generally prefer to have their wheels published first, so that
+installations degrade gracefully (falling back to an older release)
+rather than failing because the sdist fails to build.
+
+This matches twine's behavior.
+
+## Test Plan
+
+One line change, added a test demonstrating upload order.
+
+---------
+
+Signed-off-by: William Woodruff <william@yossarian.net>
+Co-authored-by: Charlie Marsh <charlie.r.marsh@gmail.com>",2026-07-03 14:14:10
+75dccfb1bd73cd216f53443fb796abc79eb5bcd4,charliermarsh,Charlie Marsh,2026-06-13 18:54:18,"Validate PEP 517 backend paths (#19834)
+
+## Summary
+
+Prior to this change, we added `backend-path` entries to `sys.path`
+without checking that they existed in the current source tree. When an
+in-tree backend was omitted from an sdist, the subsequent wheel build
+failed with `ModuleNotFoundError` and suggested that the backend was an
+undeclared build dependency.
+
+This validates each `backend-path` entry before resolving or invoking
+the backend. Missing directories now produce a direct error explaining
+that the configured path does not exist, matching the behavior of PyPA's
+`build` frontend.
+
+The regression test builds an sdist with a Flit wrapper in
+`backend_dir`, intentionally omits that directory from the sdist, and
+verifies the diagnostic during the wheel-from-sdist build.
+
+Closes https://github.com/astral-sh/uv/issues/19771.",2026-07-03 14:14:10
+c462cc0b620884c77c0f77d40046f5072b274f1b,charliermarsh,Charlie Marsh,2026-06-13 18:26:58,"Update string marker ordering semantics (#19808)
+
+## Summary
+
+Prior to this change, we used lexicographic ordering for pure
+string-valued environment markers. For example, with `os_name =
+""posix""`, both `os_name > ""nt""` and `os_name >= ""nt""` evaluated to true.
+
+The [current dependency
+specification](https://packaging.python.org/en/latest/specifications/dependency-specifiers/#marker-comparisons),
+updated by
+[pypa/packaging.python.org#1988](https://github.com/pypa/packaging.python.org/pull/1988),
+defines strict string comparisons (`>` and `<`) as always false, while
+inclusive comparisons (`>=` and `<=`) are equivalent to equality. This
+applies those rules to every pure String marker field, including
+reversed operand forms.
+
+`platform_release` and `platform_version` remain on their existing
+comparison path because the specification types them as `Version |
+String` rather than pure strings.",2026-07-03 14:14:10
+535a95b189a72ece624bf658c46def56337a6eb9,woodruffw,William Woodruff,2026-06-13 18:24:16,"release: interpose some templates (#19822)
+
+## Summary
+
+Removes a few more template injections, drops a blanket permission.
+
+Previously we couldn't address these because they're part of the
+generated dist workflow, but now that we're committed to it being dirty
+this is fine.
+
+## Test Plan
+
+See what happens in CI.
+
+---------
+
+Signed-off-by: William Woodruff <william@yossarian.net>",2026-07-03 14:14:10
+2b4b58983639ce6cd2dbd2a698ce3965f6099910,konstin,konsti,2026-06-12 19:17:27,"Don't capture secrets in tracing (#19826)
+
+These fields aren't logged in uv release builds, but we shouldn't
+capture them in the first place.",2026-07-03 14:14:10
+e83afa5d9050fdb502298fbc820f5f9a171d7b66,Gankra,Aria Desires,2026-06-12 16:37:54,"Add `TY` and `RUFF` env vars for providing paths of binaries used by `format` and `check` (#19821)
+
+This should be useful for local integration testing while developing
+cross-tool functionality.",2026-07-03 14:14:10
+b0c4e72573cc28b677ab97c86502ef691cdcca0f,musicinmybrain,Ben Beasley,2026-06-12 16:04:13,"Conditionalize a few new tests on the test-pypi feature (#19819)
+
+<!--
+Thank you for contributing to uv! To help us out with reviewing, please
+consider the following:
+
+- Does this pull request include a summary of the change? (See below.)
+- Does this pull request include a descriptive title?
+- Does this pull request include references to any relevant issues?
+-->
+
+## Summary
+
+Each of these tests needs to connect to PyPI over the network.
+Conditionalize them all on `test-pypi` to support offline testing.
+
+## Test Plan
+
+Applied as a downstream patch to the `uv` package in Fedora.
+<!-- How was it tested? -->",2026-07-03 14:14:10
+5b4746bff33aa00ff13575f08ae9c110892e791d,zanieb,Zanie Blue,2026-06-12 15:12:00,"Rename ""Check wheel contents"" job for consistency with the rest of CI (#19820)",2026-07-03 14:14:10
+4e06bb6ff4da44311b4e1458df992fef8c1be45a,konstin,konsti,2026-06-12 09:26:34,"Update cargo publish nightly to 2026-06-12 (#19789)
+
+Fixes the crates.io publishing error from
+[https://github.com/rust-lang/cargo/issues/17093](https://github.com/rust-lang/cargo/issues/17093)",2026-07-03 14:14:10
+b615f83bda225dcb03e901fd42d360b8204abadf,woodruffw,William Woodruff,2026-06-11 23:25:47,"Don't fail if credential.toml is empty (#19815)
+
+## Summary
+
+This is a one-line fix, the rest of the change is tests. 
+
+TL;DR is we have `Default` on this type, but we also need a serde
+default marker to ensure that an empty or comment-only input
+deserializes as expected.
+
+Fixes #19811.
+
+## Test Plan
+
+Two new tests.
+
+Signed-off-by: William Woodruff <william@yossarian.net>",2026-07-03 14:14:10
+5aa65dd7ad0067a6b702bf490c8c2ffe25c50f39,zsol,Zsolt Dollenstein,2026-06-11 17:39:38,Bump version to 0.11.21 (#19810),2026-07-03 14:14:10
+453ab98ac35d596b6222b9a63123ee6953861d29,charliermarsh,Charlie Marsh,2026-06-11 17:24:02,"Fix musllinux tag priority (#19804)
+
+## Summary
+
+Prior to this change, uv generated compatible musllinux platform tags in
+ascending version order and put the generic `linux` tag first. Since
+wheel tags are ordered from most to least preferred, this made older
+musllinux wheels and the generic Linux fallback outrank the current
+musllinux version.
+
+This generates musllinux tags from the detected version down to 1.0,
+then appends the generic Linux fallback last. It adds snapshot coverage
+for musllinux 1.2 on x86-64.",2026-07-03 14:14:10
+1764c770ce889b2640cdd167708be320b4a3bdfe,charliermarsh,Charlie Marsh,2026-06-11 17:17:59,"Validate GraalPy ABI suffixes (#19805)
+
+## Summary
+
+Prior to this change, the GraalPy ABI parser discarded the final tag
+segment, so an invalid tag like `graalpy240_310_wrong` was accepted and
+normalized to `graalpy240_310_native`.
+
+This requires GraalPy ABI tags to end in exactly `_native` and rejects
+unexpected or additional suffixes. It adds regression coverage for both
+forms.",2026-07-03 14:14:10
+1379b7d8fa78aca8f2a2e73825d4f8a96f7bac6a,Gankra,Aria Desires,2026-06-11 17:05:58,"Compute and pass `uv workspace metadata` payload in `ty check` (#19763)
+
+This is my proposed solution to the `uv -> ty -> uv` gordian know that
+`uv check` uniquely presents. By doing this we get properly handling of
+`--isolated`, `--index`, and so on ""for free"" by virtue of ty not
+needing to call back into us. Also it's just more efficient than ty
+doing a callback.
+
+This *does not* preclude ty knowing how to call into uv when it's
+invoked standalone, but in that case ty can be fully in charge of the
+config/interface so we don't need to worry about preserving it (i.e. we
+can just tell users to use persistent config or env-vars and they don't
+have a reason to complain about consistency).",2026-07-03 14:14:10
+b2d83070491d55b4fdd5f15ef28602a08ad5f6fd,charliermarsh,Charlie Marsh,2026-06-11 16:58:29,"Allow trailing commas in version specifiers (#19806)
+
+## Summary
+
+Prior to this change, the PEP 508 parser rejected the optional trailing
+comma in version specifier lists:
+
+```text
+foo>=1,<2,
+foo(>=1,<2,)
+```
+
+This accepts one trailing comma in bare and parenthesized specifier
+lists, including before an environment marker. Empty specifiers and
+repeated commas remain invalid.",2026-07-03 14:14:10
+f7d86eeb0ea7d934f5cd00341e8d29e421920f90,konstin,konsti,2026-06-11 15:03:09,"Reject running inside the cache (#19659)
+
+Reject running inside the cache
+
+uv assumes that the current directory is not inside its cache, and if it
+is, strange things can happen. Inversely, it is allowed and supported
+that the cache is inside the current directory (but please don't have
+any paths pointing into the cache manually).
+
+It's technically still possible to run uv inside a uv cache, as long as
+it's not the currently configured cache (which is the one that can cause
+problems with workspaces).",2026-07-03 14:14:10
+cff9514290e50cd233603de50fdb51510ce17078,jjhelmus,Jonathan J. Helmus,2026-06-11 14:48:28,"Sync Python 3.13.14 and 3.14.6 (#19787)
+
+## Summary
+
+Pull in metadata from python-build-standalone 20260610 which includes
+CPython 3.13.14 and 3.14.6
+
+Note that this includes the change from #19786
+
+---------
+
+Co-authored-by: Tomasz (Tom) Kramkowski <tom@astral.sh>",2026-07-03 14:14:10
+05c529a681e036e7c7a6a34f0fd803dd490b2e09,konstin,konsti,2026-06-11 14:14:38,"Fix stop-discovery-at regression (#19769)
+
+Adding the `stop_discovery_at.is_none()` at
+https://github.com/astral-sh/uv/blob/53d3f5443441ff5ef17b66a0d68cf7091dd5a091/crates/uv-workspace/src/workspace.rs#L1734-L1754
+in https://github.com/astral-sh/uv/pull/18311 inadvertently caused a
+regression when `stop_discovery_at` was missing during workspace
+discovery. This PR fixes that by always passing in `stop_discovery_at`
+when discovering workspaces in the cache.
+
+---------
+
+Co-authored-by: Tomasz Kramkowski <tom@astral.sh>",2026-07-03 14:14:10
+e0f3af7b90426351a552e664cc6c419ba1b7837b,zsol,Zsolt Dollenstein,2026-06-11 11:11:48,"Allow `uv upgrade` to update a single dependency constraint (#19738)
+
+## Summary
+
+Follow-up to #19678, which introduced a hidden, read-only `uv upgrade
+<package>` command.
+
+This PR makes the targeted upgrade actionable by updating a single
+production dependency constraint in `pyproject.toml`. It intentionally
+leaves `uv.lock` and the project environment unchanged; lockfile
+synchronization will be handled later as part of `--tighten`.
+
+After resolving with the dependency’s blocking constraints relaxed, `uv
+upgrade` now:
+
+- rewrites only specifiers that exclude applicable resolved versions
+- chooses the appropriate lowest or highest resolved version for each
+operator
+- validates that the proposed constraint admits every applicable
+resolved version
+- rejects rewrites that cannot be represented safely by a single
+constraint
+- preserves lower bounds, exclusions, extras, markers, and operator
+style where possible
+- leaves constraints unchanged when they already admit every applicable
+resolved version
+
+Universal resolutions may select different versions in different forks,
+including forks introduced by transitive dependencies. The proposed
+constraint accounts for every fork where the selected declaration
+applies while ignoring disjoint forks.
+
+The selected declaration is updated using uv’s standard mutable manifest
+machinery. Requirement formatting may be normalized during the update.
+
+The existing scope remains unchanged: only uniquely declared,
+registry-backed production dependencies in single-member workspaces are
+supported. Dynamic project versions, direct URLs, non-registry sources,
+self-dependencies, and other unsupported cases continue to fail without
+mutation.
+
+> [!TIP]
+> This PR is organized into separate helper extraction, constraint
+planning, manifest application, and fork-handling commits for review.",2026-07-03 14:14:10
+173ec11f7b25e8af5a31f8a4fff47dd38ded6743,jjhelmus,Jonathan J. Helmus,2026-06-11 08:12:00,"parse GraalPy platform information before version (#19786)
+
+## Summary
+
+Fix `fetch-download-metadata.py` by having the GraalPy platform
+information be processed before parsing the Python version information.
+
+## Test Plan
+* Ran script locally. Without this change it fails.",2026-07-03 14:14:10
+c5de5a31f233624122b4980afa4f68be551d8836,charliermarsh,Charlie Marsh,2026-06-11 02:28:12,"Avoid normalizing source distribution names twice (#19784)
+
+## Summary
+
+Prior to this change, `SourceDistFilename::parse` constructed and
+normalized a new `PackageName` for every filename before comparing it
+with the already-normalized expected package name.
+
+This PR compares the filename bytes directly on the successful path,
+handling ASCII case and separator equivalence without allocating. If the
+names do not match, we still use the existing parser so invalid package
+names and mismatches retain their existing errors.
+
+In an aggregate benchmark parsing six representative source distribution
+filenames, this reduces parsing time from 172.7 ns to 78.7 ns, roughly
+54%.",2026-07-03 14:14:10
+b231a615a4ca574ef2cdedb942da10a6fe96082c,charliermarsh,Charlie Marsh,2026-06-11 00:56:32,"Avoid panics for trailing extra separators (#19779)
+
+## Summary
+
+Prior to this change, requirement strings with an extra ending in a
+separator caused the parser to panic:
+
+```text
+foo[bar-]
+foo[bar_]
+foo[bar.]
+```
+
+The extra-name scanner accepted the trailing separator, then assumed
+that `ExtraName` validation could not fail.
+
+This PR validates that extras end in an alphanumeric character before
+constructing the `ExtraName`. Invalid extras now return a positioned
+parse error, with regression coverage for all three separators.",2026-07-03 14:14:10
+6fcce8b1e2090bfee61632be0b41d7ecb5b6286a,charliermarsh,Charlie Marsh,2026-06-11 00:53:17,"Reject malformed hash options in requirements files (#19783)
+
+## Summary
+
+Prior to this change, malformed hash options such as:
+
+```text
+flask==3.0.0 --hash--hash=sha256:deadbeef
+```
+
+were accepted as if they contained a single valid `--hash` option.
+
+The parser used `eat_while(""--hash"")` for the first hash token, which
+consumed repeated matching characters instead of requiring one exact
+option. Subsequent hash tokens already used exact matching.
+
+This PR uses exact matching for the first hash option too, so malformed
+spellings return a positioned parser error.",2026-07-03 14:14:10
+80900d56f4f01b6e3e98554bb654075220ba5066,charliermarsh,Charlie Marsh,2026-06-11 00:33:48,"Ignore reversed string compatible-release markers (#19782)
+
+## Summary
+
+Prior to this change, a reversed compatible-release comparison against a
+string marker reached an `unreachable!()` in marker algebra:
+
+```text
+foo; ""3"" ~= sys_platform
+```
+
+The normal-order form, `sys_platform ~= ""3""`, was already ignored with a
+warning because `~=` is not meaningful for strings. The reversed form
+bypassed that guard and constructed the invalid string expression.
+
+This PR applies the same guard to reversed string comparisons before
+normalizing the operator. The marker is now ignored with the existing
+warning instead of panicking.",2026-07-03 14:14:10
+ff7181f394632354db7bcde3ce7fc822f1053994,charliermarsh,Charlie Marsh,2026-06-11 00:33:12,"Use UTF-8 lengths for requirement errors (#19781)
+
+## Summary
+
+Prior to this change, formatting the parse error for a Unicode character
+after an extra could itself panic:
+
+```text
+foo[bar α]
+```
+
+The parser found the intended error, but recorded `α` with a length of
+one. Error formatting treats spans as byte offsets, so it attempted to
+slice through the middle of the two-byte UTF-8 character.
+
+This PR records the character's UTF-8 byte length instead. The input now
+produces the intended positioned parse error, with a snapshot covering
+the complete diagnostic.",2026-07-03 14:14:10
+d4a38339d50c0b2d82e32f31ad50b3ea9644037e,charliermarsh,Charlie Marsh,2026-06-11 00:32:51,"Use byte offsets when peeking over requirements (#19780)
+
+## Summary
+
+Prior to this change, non-ASCII input after an otherwise complete marker
+could panic the requirement parser:
+
+```text
+foo; python_version == ""3.12"" α
+```
+
+Cursor positions and slice lengths are byte offsets, but `peek_while`
+returned a character count. For `α`, the resulting one-byte slice ended
+in the middle of a two-byte UTF-8 character.
+
+This PR makes `peek_while` return a byte length, matching the rest of
+the cursor API, and adds regression coverage for the input above.",2026-07-03 14:14:10
+e8120737dcd17de24fd7bff535088c3479c45dad,charliermarsh,Charlie Marsh,2026-06-11 00:22:33,"Avoid stack overflow for recursive requirements path aliases (#19777)
+
+## Summary
+
+Given a requirements file that recursively includes itself through an
+equivalent path:
+
+```text
+-r subdir/../requirements.in
+```
+
+`uv pip compile requirements.in` previously aborted with:
+
+```text
+thread 'main2' has overflowed its stack
+```
+
+We stored the raw joined path in the visited set, so every recursive
+include added another `subdir/../` segment and appeared to be a new
+file.
+
+This PR lexically normalizes local paths used for recursive-include
+detection while preserving the original paths for reads and diagnostics.
+HTTP(S) paths remain unchanged. It also adds integration coverage for
+the recursive alias.",2026-07-03 14:14:10
+eae721891dfa7d76f895ce84c603ca3405015e1b,charliermarsh,Charlie Marsh,2026-06-11 00:22:29,"Avoid panics for malformed source distribution filenames (#19776)
+
+## Summary
+
+`SourceDistFilename::parse` slices the filename at byte offsets derived
+from the expected package name and extension before validating the
+filename. A malformed non-ASCII filename can place one of those offsets
+inside a UTF-8 code point and panic:
+
+```rust
+let result = DistFilename::try_from_filename(
+    ""é-1.2.3.zip"",
+    &PackageName::from_str(""a"").unwrap(),
+);
+// Before: panics: byte index 1 is not a char boundary
+// After: result is None
+```
+
+This switches those slices to fallible UTF-8 boundary checks, so
+malformed filenames return the existing parse errors instead. We only
+check the computed boundaries rather than scanning every filename for
+ASCII, keeping the additional validation constant-time on valid
+filenames.
+
+The regression coverage exercises invalid boundaries while removing the
+extension, reading the package name, and reading the version.",2026-07-03 14:14:10
+ea6de30dd64d3be69771feb6f28de04c27cee392,zanieb,Zanie Blue,2026-06-10 23:26:03,"Consolidate Python discovery strategies (#19775)
+
+## Summary
+
+Consolidate the sequential and parallel Python discovery paths
+introduced in #18684.
+
+Both modes now share a single `PythonRequest` dispatcher and
+executable-to-installation pipeline. A private `QueryStrategy` selects
+either lazy sequential querying or eager parallel querying while
+preserving the existing filtering, ordering, and error-handling
+behavior.
+
+No prefetching is introduced here. Sequential discovery still defers
+reading and traversing `PATH`, advances candidate executables one at a
+time, and stops querying after finding an acceptable installation. The
+pre-existing eager behavior for explicit file, directory, and
+executable-name requests is unchanged.
+
+## Test Plan
+
+- Added parity coverage across every `PythonRequest` variant, using
+independent caches and out-of-order query completion to verify ordered
+results and non-critical error handling.
+- Added regression coverage proving sequential strategy construction
+pulls no candidates, one iteration pulls exactly one candidate, later
+`PATH` directories are not inspected early, and later interpreters are
+not queried after a match.
+- Mutation-checked the laziness tests against candidate collection,
+eager interpreter querying, and eager `PATH` directory filtering.
+- `cargo test -p uv-python`
+- `cargo test -p uv --test python python_list --no-fail-fast`
+- `cargo test -p uv --test python python_find --no-fail-fast`
+- `cargo +stable clippy -p uv-python --tests --no-deps --locked -- -D
+warnings`
+- `cargo +stable fmt --all -- --check`",2026-07-03 14:14:10
+0cdd500980ab07b145a86a5b433a58e68e645f56,zanieb,Zanie Blue,2026-06-10 21:54:54,"Fix handling of non-critical errors in `uv python list` with path requests (#19774)
+
+#18684 accidentally regressed handling of non-critical errors when path
+and directory Python requests are collected in parallel rather than
+sequentially.",2026-07-03 14:14:10
+d7ccbde2783d59bb9bc4e29d9a30afe41acb2c71,charliermarsh,Charlie Marsh,2026-06-10 19:18:13,"Split uv integration tests into command-area harnesses (#19770)
+
+## Summary
+
+This PR deliberately relaxes the single integration-test harness
+introduced in [#8093](https://github.com/astral-sh/uv/pull/8093). In
+2024, `uv` had 41 top-level integration-test targets and a nextest run
+saw 91 binaries across the workspace. Shared test support was compiled
+into many of those targets, and the original benchmark improved from
+roughly 35 seconds to 9-14 seconds after consolidation.
+
+Since then, shared test infrastructure has moved into the separately
+compiled `uv-test` crate in
+[#17551](https://github.com/astral-sh/uv/pull/17551), while the suite
+has grown to 62 integration-test source modules and 2,958 tests. The
+remaining single executable has therefore become a large link unit:
+changing one localized test relinks the entire integration suite.
+
+This PR groups those 62 modules into 12 coarse command-area harnesses.
+It does not restore one harness per source file, and it keeps the tests
+in the existing `uv` package with standard Cargo binary discovery. Each
+harness owns a top-level directory containing its `main.rs` and test
+modules, making membership visible without `#[path]` indirection. The
+groups are coarse compilation boundaries rather than a strict product
+taxonomy. Shared PyPI proxy support moves into `uv-test` so it can be
+reused by the independent harnesses. The reorganization preserves the
+exact 2,958-test inventory and suite assignments used by the benchmarks
+below.
+
+To compare the tradeoff directly, I derived one-, 12-, and 62-harness
+layouts from the same commit. Each edit used a new compile-affecting
+marker, with five interleaved warm rounds for the no-op and edit cases
+and three rounds after cleaning the `uv` package. Total time includes
+both `cargo test --package uv --tests --no-run --locked` and subsequent
+nextest test discovery.
+
+| Layout | Harnesses | No-op | Localized test edit | Shared `uv-test`
+edit | `uv` package rebuild | Integration executable size |
+| -------- | --------: | ----: | ------------------: |
+--------------------: | -------------------: |
+--------------------------: |
+| Single | 1 | 1.10s | 7.52s | 10.20s | 35.18s | 96.5 MiB |
+| This PR | 12 | 1.22s | 2.60s | 7.60s | 33.30s | 591.2 MiB |
+| Per-file | 62 | 2.01s | 2.58s | 17.51s | 42.95s | 1,700.9 MiB |
+
+The 12-harness layout captures effectively all of the per-file benefit
+for localized edits: 2.60 seconds versus 2.58 seconds. It avoids the
+per-file penalties for shared edits, package rebuilds, executable
+discovery, and disk usage. On this machine, it also outperformed the
+single harness for shared edits and package rebuilds because the giant
+single link unit outweighed the additional parallel link targets. All
+three layouts discovered the same 2,958 tests.
+
+CI timing is effectively unchanged. Compared with the median of three
+adjacent `main` runs, two complete warm PR attempts produced:
+
+| Job | `main` median | PR attempt 1 | PR attempt 2 | Warm PR median |
+| ------------------ | ------------: | -----------: | -----------: |
+-------------: |
+| Linux | 4:23 | 4:29 | 4:44 | 4:37 |
+| macOS | 9:40 | 9:35 | 7:54 | 8:45 |
+| Windows 1 of 3 | 4:00 | 4:09 | 3:54 | 4:02 |
+| Windows 2 of 3 | 3:45 | 4:22 | 4:36 | 4:29 |
+| Windows 3 of 3 | 3:51 | 3:54 | 4:25 | 4:10 |
+| Runner-minutes sum | 25:53 | 26:29 | 25:33 | 26:01 |
+| Slowest test job | 9:40 | 9:35 | 7:54 | 8:45 |
+
+The warm PR median changes aggregate runner time by +0:08 (+0.5%) and
+reduces the observed slowest test job by 0:55. The `main` runs and first
+PR attempt used partial Rust cache hits, while the rerun used exact
+cache hits, so the per-platform differences should be treated as runner
+and cache variance rather than a reliable clean-CI speedup.
+
+This is the narrower alternative discussed in #19603.",2026-07-03 14:14:10
+0f5e199f2e42016012b7e15c8bec605f684be7a9,zanieb,Zanie Blue,2026-06-10 17:18:37,"Add parallel discovery of Python versions for `uv python list` (#18684)
+
+Currently, Python discovery happens sequentially — which is good most of
+the time because uv will lazily exit once it finds a satisfactory
+version. However, in `uv python list`, uv needs to query all
+interpreters on the system which makes sequential discovery quite slow.
+
+Here, we add parallelization to discovery. Annoyingly, it means a fair
+amount of code repetition, but I've done my best to minimize that.
+
+In the long-term, we may want to consolidate these code paths such that
+uv can do prefetching during normal discovery, since technically if the
+interpreter we want is far down the PATH then laziness does not save us
+anything.
+
+```
+Benchmark 1: main
+  Time (mean ± σ):      3.108 s ±  0.026 s    [User: 2.290 s, System: 0.386 s]
+  Range (min … max):    3.072 s …  3.157 s    8 runs
+
+Benchmark 2: branch
+  Time (mean ± σ):     414.1 ms ±  11.1 ms    [User: 2955.2 ms, System: 743.7 ms]
+  Range (min … max):   398.1 ms … 429.5 ms    8 runs
+
+Summary
+  branch ran
+    7.51 ± 0.21 times faster than main
+```",2026-07-03 14:14:10
+4690f46370fcb1061791f76a94525d3b62e6ff49,Gankra,Aria Desires,2026-06-10 14:18:30,"Add `environment.root` to `uv workspace metadata --sync` (#19760)
+
+This is a field of particular interest to `ty`, especially if
+`--isolated` or `--script` stuff is going on. Possibly also enables a
+future where we don't necessarily store the workspace venv in the
+project dir.
+
+Adding it here first to establish it in the schema, further integrations
+will be in followups.",2026-07-03 14:14:10
+965ddbbf42cfd9c0c2dd3e15ae94c51a3b6ac93d,timfel,Tim Felgentreff,2026-06-10 13:32:47,"Support newer GraalPy release assets that include the Python version. (#19458)
+
+With https://github.com/oracle/graalpython/pull/810 we will slightly
+alter upcoming GraalPy release artifact naming. The name will now
+include the compatible CPython version name in the filename. This change
+adapts the metadata script to support both the older and newer format.
+We can drop the older one once support for GraalPy versions older than
+25.1 is removed.
+
+/cc @msimacek
+Related:  https://github.com/oracle/graalpython/issues/623",2026-07-03 14:14:10
+ab621965b594221ffc5216577c45a159dd05913b,konstin,konsti,2026-06-10 08:26:16,"Package by default: Add in preview (#17841)
+
+Switch the (preview) default for `uv init` to a src-package. The package
+by default has an entrypoint by the name of the package that can be run
+with `uv init foo`.
+
+There's effectively three layouts with this change:
+
+* package with entrypoint (packaged application, the default)
+* package without entrypoint (pure lib)
+* flat `main.py` application (pure app)
+
+These are selected from among the existing `--app`/`--lib` and
+`--package`/`--no-package` flags, as to not cause too much churn.
+`--build-backend` still implies `--package`, with `--app
+--build-backend` doesn't change. `--bare` doesn't add a build system by
+default.
+
+Testing is a bit awkward, cause there's now all the stable tests and a
+separate test for the preview behavior, while we'll have to update the
+stable tests upon stabilization. You can see the effect of stabilization
+in https://github.com/astral-sh/uv/pull/19197.
+
+| kind | package | template |
+
+|-----------|----------------|----------------------------------------------------------|
+| (default) | (default) | entrypoint + package exposing `hello()` |
+| (default) | `--package` | entrypoint + package exposing `hello()` |
+| (default) | `--no-package` | `main.py` with `main()` |
+| `--app` | (default) | `main.py` with `main()` |
+| `--app`   | `--package`    | entrypoint + package exposing `hello()` |
+| `--app` | `--no-package` | `main.py` with `main()` |
+| `--lib` | (default) | package exposing `hello()` |
+| `--lib` | `--package` | package exposing `hello()` |
+| `--lib` | `--no-package` | Error: libraries are always packaged |
+
+**Navigation**
+
+There are three branches:
+
+* main <- konsti/package-by-default
+  https://github.com/astral-sh/uv/pull/17841
+* konsti/package-by-default <- konsti/package-by-default-doc-changes
+  https://github.com/astral-sh/uv/pull/19026
+* konsti/package-by-default <- konsti/package-by-default-stabilize
+  https://github.com/astral-sh/uv/pull/19197
+
+
+**~~Open~~ Decided design questions**
+
+* Should the default layout fill out the authors table?
+  No, the authors field isn't helpful here.
+* Should `--bare` also create a (by itself broken) build system by
+default, without setting `--package` or `--build-backend`?
+No, we want something that works, and not creating a build backend is
+very bare. It's slightly inconsistent that effectively `--bare` is
+no-package by default, but that's better than the alternatives and
+explainable as `--bare` being no-most-things.",2026-07-03 14:14:10
+9252ba6b52b28d44da88f74d89abc21d2b93e2aa,konstin,konsti,2026-06-10 08:12:23,"Bump version to 0.11.20 (#19765)
+
+Released on 2026-06-10.
+
+### Enhancements
+
+- Add `--emit-index-url` and `--emit-find-links` to `uv export`
+([#18370](https://github.com/astral-sh/uv/pull/18370))
+- Add `--find-links` support for `uv pip list`
+([#16103](https://github.com/astral-sh/uv/pull/16103))
+- Group executable install errors during `uv python install`
+([#19691](https://github.com/astral-sh/uv/pull/19691))
+- Use ICF in macOS release builds to reduce binary sizes
+([#19615](https://github.com/astral-sh/uv/pull/19615))
+
+### Preview features
+
+- Add initial hidden `uv upgrade` command
+([#19678](https://github.com/astral-sh/uv/pull/19678))
+- Reject Git revisions in `uv upgrade`
+([#19742](https://github.com/astral-sh/uv/pull/19742))
+
+### Configuration
+
+- Recognize `UV_NO_INSTALL_PROJECT`, `UV_NO_INSTALL_WORKSPACE`,
+`UV_NO_INSTALL_LOCAL`
+([#19323](https://github.com/astral-sh/uv/pull/19323))
+
+### Performance
+
+- Speed up discovery of large workspaces
+([#18311](https://github.com/astral-sh/uv/pull/18311))
+
+### Bug fixes
+
+- Allow unknown preview flags with a warning again
+([#19669](https://github.com/astral-sh/uv/pull/19669))
+- Apply dependency exclusions to direct requirements
+([#19699](https://github.com/astral-sh/uv/pull/19699))
+- Avoid following external symlinks during cache clean
+([#19682](https://github.com/astral-sh/uv/pull/19682))
+- Avoid following symlinks during cache prune
+([#19543](https://github.com/astral-sh/uv/pull/19543))
+- Fix Git cache keys for worktrees and packed refs
+([#19706](https://github.com/astral-sh/uv/pull/19706))
+- Make resolver error handling iterative to avoid stack overflows
+([#19695](https://github.com/astral-sh/uv/pull/19695))
+- Pass `VIRTUAL_ENV` through `cygpath` inside `fish` on Windows
+([#19703](https://github.com/astral-sh/uv/pull/19703))
+- Rebuild explicit local directory tool installs
+([#19591](https://github.com/astral-sh/uv/pull/19591))
+- Validate egg top-level entries as identifiers
+([#19679](https://github.com/astral-sh/uv/pull/19679))
+
+### Documentation
+
+- Document `--find-links` caching behavior
+([#19585](https://github.com/astral-sh/uv/pull/19585))
+- Add a small section for malware checks
+([#19680](https://github.com/astral-sh/uv/pull/19680))",2026-07-03 14:14:10
+1c5cab0e5850a0bb3d629193407c7b199265eff5,zanieb,Zanie Blue,2026-06-09 17:39:08,"Share Claude and Codex hook scripts (#19755)
+
+## Summary
+
+- add repo-local Codex hooks matching the existing Claude hooks
+- move the hook implementations into `scripts/hooks` so both agents
+share one implementation
+- handle Codex `apply_patch` payloads in the post-edit formatter
+- keep other repo-local `.codex` state ignored while tracking
+`.codex/hooks.json`
+
+## Validation
+
+- `python3 -m json.tool .claude/settings.json`
+- `python3 -m json.tool .codex/hooks.json`
+- `bash -n scripts/hooks/session-start.sh`
+- `bash -n scripts/hooks/session-start-web.sh`
+- exercised `uv run scripts/hooks/post-edit-format.py` with Claude
+`Write` and Codex `apply_patch` payloads",2026-07-03 14:14:10
+3b8e3ca1e7d33ed6dd2266509530a3ffa3b0c711,zanieb,Zanie Blue,2026-06-09 14:02:15,"Use ICF in macOS release builds to reduce binary sizes (#19615)
+
+Inspired by https://github.com/denoland/deno/pull/34478
+
+Use `--icf=safe` for optimized macOS release artifacts, via Rust's
+bundled Mach-O LLD.
+
+Measurements showed useful size wins on macOS; Linux did not show a
+meaningful artifact-size improvement and are excluded here. See
+https://github.com/astral-sh/uv/pull/19615#issuecomment-4651558036",2026-07-03 14:14:10
+49db7f55c5221cd647a1fcbbe7d600350f323952,EliteTK,Tomasz Kramkowski,2026-06-09 13:05:12,"Avert the diffpocalypse (#19696)
+
+## Summary
+
+Improve `diff_uv_snapshot` snapshots a bit:
+
+* Remove the completely useless file headers
+* Filter out the hunk headers (replaced with ellipses)
+Note: This averts the diffpocalypse - meaning that we won't get a bunch
+of churn every time something outside of the diff range changes, because
+the line numbers won't factor into it.
+* Improve the ""unfiltered"" output by printing just the unfiltered diff.
+Previously we'd print all the captures in their entirety. This didn't
+feel useful?
+
+This change also removes a seemingly unnecessary helper which was used
+in one place and didn't really add anything... Removing it simplified
+the actual change though.
+
+## Test Plan
+
+Manually tested the relevant parts of the test suite, it felt like a
+waste of space to add tests for the test suite...",2026-07-03 14:14:10
+810169a8e834b277e76f8cbe82ff8e78d6fbc481,zsol,Zsolt Dollenstein,2026-06-09 08:35:42,"Reject Git revisions in uv upgrade (#19742)
+
+## Summary
+
+`uv upgrade` cannot meaningfully upgrade a Git dependency that specifies
+`rev`: the revision may name a commit, branch, or tag, but there is no
+registry version constraint for the command to relax. Previously, these
+dependencies fell through to the generic non-registry-source error,
+which obscured that commit-to-commit upgrades are unsupported.
+
+This follow-up to #19678 detects applicable Git sources with `rev`
+before the generic source check and reports a dedicated error. It also
+extracts the shared source-applicability check into a helper and adds an
+integration snapshot covering the new diagnostic.",2026-07-03 14:14:10
+ea4b0dcbf6cc810a131a14f1fe154a81d507c8d6,charliermarsh,Charlie Marsh,2026-06-08 15:21:25,"Fix Git cache keys for worktrees and packed refs (#19706)
+
+## Summary
+
+Prior to this change, Git-based cache keys only read loose refs and did
+not correctly resolve the separate Git directories used by linked
+worktrees. As a result, a linked worktree could record `commit: null`
+and reuse a stale editable build after the worktree commit changed.
+Repositories with packed refs could similarly omit the current branch
+commit and tags.
+
+This PR resolves `.git` files and worktree `commondir`, reads loose refs
+from the worktree and common Git directories, and falls back to
+`packed-refs` for commits and tags. Loose refs continue to override
+packed entries, matching Git's precedence.
+
+Closes https://github.com/astral-sh/uv/issues/19705.",2026-07-03 14:14:10
+34611da9e2e82144bb4579aa6a549dfe2b4838d2,qaijuang,Qai Juang,2026-06-08 15:04:24,"Fix compile error (#19739)
+
+I was working on https://github.com/astral-sh/uv/issues/19606, so it
+made sense to fix this first",2026-07-03 14:14:10
+7896891c8902780f7dcf2e51baca315e352537f0,LuNoX,LuNoX,2026-06-08 10:05:19,"Pass `VIRTUAL_ENV` through `cygpath` inside `fish` on Windows (#19703)
+
+## Summary
+Closes #19702.
+This PR fixes venv exporting mixed directory path styles to PATH on
+Windows inside fish (via Cygwin, MinGW or MSYS2).
+It now instead runs cygpath on the generated VIRTUAL_ENV which unifies
+the directories path style.
+
+## Test Plan
+
+Behavior was tested locally by changing the generated activate.fish to
+include this PRs diff and observing that when previously `source
+.venv/Scripts/activate.fish` would break $PATH, it now no longer breaks
+it.
+
+---------
+
+Co-authored-by: Charlie Marsh <charlie.r.marsh@gmail.com>",2026-07-03 14:14:10
+2cb9eed5822781deffc9cd52a6ce96b642a0717f,zsol,Zsolt Dollenstein,2026-06-08 09:21:12,"Add initial hidden `uv upgrade` command (#19678)
+
+## Summary
+
+This introduces a hidden initial implementation of `uv upgrade
+<package>` to validate dependency selection, constraint rewriting, and
+resolver integration before enabling manifest or lockfile updates.
+
+For a single production dependency, the command:
+
+- validates that the dependency is uniquely declared and registry-backed
+- removes upper and equality constraints while preserving lower bounds,
+exclusions, extras, and markers
+- performs a targeted universal resolution using existing lockfile
+preferences for unselected packages
+- reports the selected package’s resolved version change
+
+This initial slice is deliberately read-only: it does not modify
+`pyproject.toml`, `uv.lock`, or `.venv`. It also rejects unsupported
+cases explicitly, including multi-member workspaces, dynamic project
+versions, direct URLs, non-registry sources, and self-dependencies.
+
+Integration coverage includes successful upgrades, unchanged versions,
+resolution failures, explicit registry sources, nested single-member
+workspaces, constraint handling, and no-mutation guarantees.
+
+> [!TIP]
+> This PR is organized into distinct, easier-to-review commits",2026-07-03 14:14:10
+6feeacc622b8d1a644397fe7d2b8af6d5c3dafcf,charliermarsh,Charlie Marsh,2026-06-07 17:10:52,"Make resolver error handling iterative (#19695)
+
+## Summary
+
+Prior to this change, resolving an unsatisfiable dependency graph with
+many candidate versions could overflow the process stack while
+constructing, reducing, formatting, or dropping the resolver error.
+
+This PR is an alternative to #19684. That PR retains the recursive
+derivation-tree algorithms and uses `stacker::maybe_grow` before
+recursive descent, while making ownership-sensitive destruction and
+selected traversals iterative. This PR instead removes recursion from
+every derivation-tree path: transformations and reductions use explicit
+post-order work stacks. (The tradeoff is a larger implementation with
+more explicit traversal state, but we avoid the `stacker` dependency,
+which also doesn't seem to work on all of our supported platforms.)
+
+Closes https://github.com/astral-sh/uv/issues/19672.",2026-07-03 14:14:10
+1cdabfb9a2cc9d82291fb63dae5b6ea93111ec2a,LJX-xixi,LJX-xixi,2026-06-07 12:03:12,"Group executable install errors during `uv python install` (#19691)
+
+Report pre-existing unmanaged executables in a single error instead of
+one message per executable.
+
+## Summary
+
+When `uv python install` links the default executables (`python`,
+`python3`, `python3.x`) and more than one of them already exists as a
+file uv doesn't manage, the output currently repeats almost the same
+error once per executable.
+
+The change is in `create_bin_links`
+(`crates/uv/src/commands/python/install.rs`), which links each
+executable into the bin directory by looping over a list of targets.
+Instead of pushing an error for every conflicting executable inside the
+loop, it now collects them and reports once after the loop:
+
+- 0 conflicts: nothing is reported
+- 1 conflict: the original single-line message (unchanged)
+- 2+ conflicts: one grouped error with the paths as a bulleted list
+
+Other, unrelated failures (e.g. failing to remove or re-link a file) are
+still reported individually.
+
+Resolves #9707 
+
+## Test Plan
+
+Added `python_install_multiple_unmanaged_executables`: install the
+default executables, replace all three (`python`, `python3`,
+`python3.x`) with unmanaged files, reinstall without `--force`, and
+assert that a single grouped error is shown and the existing files are
+left untouched. The existing single-conflict tests
+(`python_install_force`, `python_install_preview`) still pass, so the
+one-executable output is unchanged.
+
+```bash
+cargo nextest run -p uv --test it python_install
+cargo clippy -p uv --all-targets
+```",2026-07-03 14:14:10
+602d11fc0ec386c78c185472527d993fc8e789e2,EliteTK,Tomasz Kramkowski,2026-06-07 11:42:02,"Fix `scripts/sync-python-version-constants.py` for non-pub consts and clean it up (#19700)
+
+## Summary
+
+#19565 made most of the latest Python version constants non-public, but
+the script only matched `pub const` declarations. As a result, the daily
+Python release sync workflow silently stopped updating those constants.
+This PR fixes that.
+
+This PR also cleans up the script a bit (see individual commits for
+details).
+
+## Test Plan
+
+Manual testing.",2026-07-03 14:14:10
+93fc6f04dbc99254571774e75b7952878e6a131f,charliermarsh,Charlie Marsh,2026-06-06 13:36:17,"Apply dependency exclusions to direct requirements (#19699)
+
+## Summary
+
+Prior to this change, `exclude-dependencies` removed matching transitive
+dependency edges, but direct requirements were attached to the resolver
+root without applying the exclusion set. As a result, `uv pip compile`
+could still resolve an excluded package when it was provided as a direct
+input.
+
+This PR applies exclusions while constructing the resolver root
+dependencies, matching the existing behavior for transitive
+dependencies. It adds integration coverage that confirms a direct
+excluded requirement is omitted entirely.
+
+Closes https://github.com/astral-sh/uv/issues/4422.",2026-07-03 14:14:10
+fd8fcd59ec03faf270b395a494eee64d6e633cea,terror,liam,2026-06-06 11:59:06,"Add `--find-links` support for `uv pip list` (#16103)
+
+Resolves https://github.com/astral-sh/uv/issues/16095
+
+This PR fixes `uv pip list --outdated` so `--find-links` locations
+impact the latest-version lookup. This wires flat indexes through the
+registry client even under `--no-index`, lets
+`LatestClient::find_latest` evaluate the same compatibility filters
+across both Simple API and flat metadata, and adds an integration test
+that installs from `scripts/links` to show the higher local release is
+reported.
+
+---------
+
+Co-authored-by: Charlie Marsh <charlie.r.marsh@gmail.com>",2026-07-03 14:14:10
+60ee39058f97b44df9e6d43552237e5c80aa538b,Bradley-McCallion,Bradley McCallion,2026-06-06 01:28:17,"Add `--emit-index-url` and `--emit-find-links` to `uv export` (#18370)
+
+Closes #10008
+
+## Summary
+
+uv export now supports `--emit-index-url` and `--emit-find-links`,
+mirroring the equivalent flags on uv pip compile.
+
+When `--emit-index-url` is passed, the generated `requirements.txt` will
+include `--index-url` and `--extra-index-url` directives for indexes
+configured in `[tool.uv.index]`. Explicit indexes are emitted as global
+`--extra-index-url` entries so the exported requirements file can
+reference packages pinned via `[tool.uv.sources]`; because
+`requirements.txt` cannot represent uv's per-package index pinning
+semantics, uv warns when explicit indexes are emitted. When
+`--emit-find-links` is passed, `--find-links` entries are included.
+Neither is emitted by default, preserving existing behavior.
+
+Example output with `--emit-index-url`:
+
+```
+# This file was autogenerated by uv via the following command:
+#    uv export --emit-index-url
+--index-url https://pypi.org/simple
+--extra-index-url https://download.pytorch.org/whl/cu121
+
+anyio==3.7.0 \
+    --hash=sha256:... \
+    ...
+```
+
+## Test Plan
+
+- Added `requirements_txt_emit_indexes` to cover default, extra, and
+explicit indexes alongside `--find-links`
+- Ran `cargo test --package uv --test it --features test-git
+export::requirements_txt_emit_indexes -- --exact`
+- Ran `cargo clippy --package uv --test it --features test-git --locked
+-- -D warnings`
+
+> **NOTE** This is my first time contributing to `uv` and I am also new
+to Rust to all feedback very welcome
+
+---------
+
+Co-authored-by: Charlie Marsh <charlie.r.marsh@gmail.com>",2026-07-03 14:14:10
+39f79b3e56eaa8888b8bd2c0e958fe944d7217a9,ChrisJr404,ChrisJr404,2026-06-06 00:40:07,"Recognize `UV_NO_INSTALL_PROJECT`, `UV_NO_INSTALL_WORKSPACE`, `UV_NO_INSTALL_LOCAL` (#19323)
+
+## Summary
+
+Adds environment variable support for `--no-install-project`,
+`--no-install-workspace`, and `--no-install-local` so the flags can be
+set when uv is invoked through a wrapper that doesn't expose flag
+pass-through (Pulumi's `pulumi install` is the example in the issue).
+
+The new env vars (`UV_NO_INSTALL_PROJECT`, `UV_NO_INSTALL_WORKSPACE`,
+`UV_NO_INSTALL_LOCAL`) are wired into both `uv sync` and `uv add`, and
+apply alongside the CLI flag. If the corresponding `--only-install-*` is
+passed on the CLI, the env var is ignored to keep the existing CLI
+conflict semantics intact.
+
+Closes #19315.
+
+## Test Plan
+
+Added integration tests for each of the three flags in
+`crates/uv/tests/it/sync.rs`, including a check that
+`--only-install-project` overrides `UV_NO_INSTALL_PROJECT=1`. Also
+verified manually:
+
+```
+$ UV_NO_INSTALL_PROJECT=1 uv sync
+Installed 1 package in 4ms
+ + packaging==26.2
+$ uv sync
+Installed 2 packages in 5ms
+ + demo==0.1.0 (from file:///tmp/demo)
+ + packaging==26.2
+```",2026-07-03 14:14:10
+b3e68d1fbab250958e3306aa1b6078b1b78450be,EliteTK,Tomasz Kramkowski,2026-06-05 19:16:57,"Centralize index argument handling (#19689)
+
+## Summary
+
+This PR moves our handling of `--index` and `--default-index` arguments
+into a single helper and uses that in the 4 places it was previously
+duplicated in.
+
+There's a small addition as well to simplify the `uv add` flow of this
+code which previously would duplicate the work twice as part of argument
+resolution.
+
+This minor refactor simplifies the `--index <name>` implementation.
+
+## Test Plan
+
+Existing test coverage.",2026-07-03 14:14:10
+a81f552485522f5be90ccf5a8e706e962978210f,woodruffw,William Woodruff,2026-06-05 19:12:51,"docs: UV_PUBLISH_CHECK_URL papercut (#19690)
+
+Signed-off-by: William Woodruff <william@yossarian.net>",2026-07-03 14:14:10
+53d3f5443441ff5ef17b66a0d68cf7091dd5a091,konstin,konsti,2026-06-05 11:57:47,"Speedup discovery of large workspaces (#18311)
+
+This change avoids reading workspace root and member `pyproject.toml`
+multiple times for the same information. It remove all duplicate reading
+except for cache keys.
+
+With the whole stack merged, it's ~1.8x faster for `uv run python -V` in
+airflow (ignoring the one uncacheable wheel with `--offline`):
+
+
+`hyperfine --warmup 5 --runs 50` on airflow:
+
+```
+Binary                                   Mean      Median             Range
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  ━━━━━━━━━━━━━━━━  ━━━━━━━━━━  ━━━━━━━━━━━━━━━━
+branch 0.11.18+27 e34fa8554    104.7 ms ± 7.0    102.8 ms     93.5-130.9 ms
+─────────────────────────────  ────────────────  ──────────  ────────────────
+released 0.11.19               189.4 ms ± 5.8    188.8 ms    179.0-204.2 ms
+
+Branch ran 1.81x ± 0.13 faster.
+```
+
+When analyzing the spans, reading the root `airflow/pyproject.toml` goes
+from 130 times to 2 times (regular read and cache keys), while for each
+workspace member, it goes from 4 to 2 reads (regular read and cache
+keys), removing 2 full reads each.
+
+**Before**
+
+<img width=""1381"" height=""331"" alt=""image""
+src=""https://github.com/user-attachments/assets/5e692518-53da-4b4a-a465-e96c5c2efef9""
+/>
+
+**After**
+
+<img width=""1381"" height=""296"" alt=""image""
+src=""https://github.com/user-attachments/assets/32b009b8-eedd-4611-ad92-9035ecdc0ed3""
+/>",2026-07-03 14:14:10
+1fbbfd5acd44d5dec3a1503ca0a508d2dac71ddb,ImFeH2,ImFeH2,2026-06-05 02:14:26,"Rebuild explicit local directory tool installs (#19591)
+
+## Summary
+
+Fixes #19541.
+
+This fixes a stale editable install cache issue in `uv tool install`.
+When a local project uses dynamic metadata for its version or console
+scripts, reinstalling it with `uv tool install -e .` could reuse an
+older editable build and restore outdated metadata.
+
+Now, explicit local directory tool installs are refreshed and
+reinstalled, so the installed tool keeps the updated version and entry
+points.
+
+## Test Plan
+
+- `cargo test -p uv --test it
+tool_install_editable_rebuilds_explicit_local_directory`
+- `cargo test -p uv --test it tool_install_editable`
+- `cargo build --bin uv`
+- `cargo clippy --workspace --all-targets --all-features --locked -- -D
+warnings`
+
+---------
+
+Co-authored-by: Charlie Marsh <charlie.r.marsh@gmail.com>",2026-07-03 14:14:10
+436bf40fbf4ed716989478ff353ca05bf021bdd2,charliermarsh,Charlie Marsh,2026-06-05 02:05:16,"Avoid following external symlinks during cache clean (#19682)
+
+## Summary
+
+Prior to this change, `uv cache clean <package>` treated every resolved
+cache reference as an archive entry. On Unix, an unexpected symlink in a
+wheel or source-distribution cache bucket could therefore cause
+package-specific cleanup to remove a directory outside the cache after
+deleting the symlink.
+
+This PR restricts post-cleanup archive garbage collection to canonical
+targets beneath `archive-v0`. It preserves normal archive cleanup and
+adds integration coverage that confirms an in-cache archive is removed
+while an external symlink target is preserved.
+
+Follow-up to #19543.",2026-07-03 14:14:10
+95a8cd2b7d49eb338925270f8968c3cf0fb5e597,Vastargazing,Valery Borovsky,2026-06-05 01:48:01,"Move `UV_CUDA_DRIVER_VERSION` and `UV_AMD_GPU_ARCHITECTURE` parsing to `EnvironmentOptions` (#18846)
+
+Part of #14720
+
+## Summary
+
+Moves the parsing of two torch-related environment variables from direct
+`std::env::var()` calls deep in the call stack into the centralized
+`EnvironmentOptions`, which is the intended place for all environment
+variable parsing per
+[#14720](https://github.com/astral-sh/uv/issues/14720).
+
+**Variables moved:**
+- `UV_CUDA_DRIVER_VERSION` — override for the CUDA driver version used
+in PyTorch backend selection
+- `UV_AMD_GPU_ARCHITECTURE` — override for the AMD GPU architecture used
+in PyTorch backend selection
+
+## Changes
+
+- `uv-torch/src/accelerator.rs`: `Accelerator::detect()` now takes
+`cuda_driver_version: Option<&str>` and `amd_gpu_architecture:
+Option<&str>` parameters instead of reading env vars directly
+- `uv-torch/src/backend.rs`: `TorchStrategy::from_mode()` gains two new
+parameters and passes them to `Accelerator::detect()`
+- `uv-settings/src/lib.rs`: `EnvironmentOptions` gains
+`cuda_driver_version` and `amd_gpu_architecture` fields, parsed in
+`EnvironmentOptions::new()`
+- `uv/src/settings.rs`: fields added to `ResolverSettings` and
+`PipSettings`, populated from `environment` in their respective
+`combine()` methods
+- Call sites in `pip/{compile,sync,install}.rs`, `project/mod.rs`, and
+`lib.rs` updated to thread the values through
+
+---------
+
+Co-authored-by: Charlie Marsh <charlie.r.marsh@gmail.com>",2026-07-03 14:14:10
+bc1093a969aab45b5d06c01db99ab9c5ca2144ee,fallintoplace,Minh Vu,2026-06-05 01:47:45,"Avoid following symlinks during cache prune (#19543)
+
+## Summary
+
+- stop passing canonicalized paths into `rm_rf` during `uv cache prune`
+- keep archive canonicalization only for reference comparison
+- add a regression test showing prune removes the cache symlink instead
+of its external target
+
+Closes #19542.
+
+## Root cause
+
+`uv cache prune` was resolving cache entries with `canonicalize()`
+before deleting them. When a symlink was present in a cache bucket,
+prune would delete the resolved target instead of the cache entry
+itself.
+
+## Test plan
+
+- `cargo test -p uv-cache`
+- `cargo test -p uv --test it -- --list | rg 'cache_prune::prune_'`
+
+---------
+
+Co-authored-by: Charlie Marsh <charlie.r.marsh@gmail.com>",2026-07-03 14:14:10
+26cf03d7f8023c83cad81e61e841d991ba00f4c4,woodruffw,William Woodruff,2026-06-05 01:09:24,"docs: add a small section for malware checks (#19680)
+
+## Summary
+
+We landed this with #18936, so it probably makes sense to have _some_
+docs for it. Not 100% sure if this is the best place, but it seems
+pretty close 🙂
+
+See #18781 
+
+Closes https://github.com/astral-sh/uv/issues/19519.
+
+## Test Plan
+
+NFC, docs only.
+
+Signed-off-by: William Woodruff <william@yossarian.net>",2026-07-03 14:14:10
+e99d9e1c3e2b31efa3940315d03ec5c52b156426,sharifhsn,sharif,2026-06-05 01:07:48,"Document `--find-links` caching behavior (#19585)
+
+Closes #12425.",2026-07-03 14:14:10
+ff9bf54487fdb92d11e91bae8d9ed1234824e9d4,charliermarsh,Charlie Marsh,2026-06-04 17:44:10,"Validate egg top-level entries as identifiers (#19679)
+
+## Summary
+
+Prior to this change, we accepted any non-empty egg `top_level.txt`
+entry without path separators. On Windows, drive-relative paths such as
+`C:target` contain no separators, so they passed validation even though
+they do not represent a top-level module or package name.
+
+This PR validates each entry as a Python identifier before using it to
+remove an installed module or package. This matches the `top_level.txt`
+format and skips drive-relative and other malformed entries. It also
+adds focused unit coverage and a Windows integration test that confirms
+an invalid drive-relative entry is ignored while the egg is otherwise
+uninstalled normally.",2026-07-03 14:14:10
