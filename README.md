@@ -58,8 +58,8 @@
 ### 1. Подготовка окружения
 Склонируйте репозиторий на локальную машину:
 ```bash
-git clone https://github.com
-cd efficiency_analysis_platform
+git clone https://github.com/osservavi/github_analytics
+cd github_analytics
 ```
 
 Создайте в корневой папке проекта файл `.env` для безопасного хранения учетных данных:
